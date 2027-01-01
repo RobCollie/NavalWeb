@@ -1,14 +1,8 @@
 @implements IDisposable
 @using System.Diagnostics
 
-<main>
-    <div class="glass" hidden="@(_game is null)">
-        <canvas id="view" width="@Painter.Width" height="@Painter.Height" role="img" aria-label="@Scene"></canvas>
-        @if (_game is { } shown && (shown.Paused || shown.Slowed))
-        {
-            <p class="clock">@(shown.Paused ? "Clock stopped" : "Time slowed while you write")</p>
-        }
-    </div>
+<main class="@(_view.FullPage ? "full" : "stacked")" style="@Measures">
+    <canvas id="view" hidden="@(_game is null)" role="img" aria-label="@Scene"></canvas>
 
     @if (_game is not { } g)
     {
@@ -16,15 +10,20 @@
     }
     else
     {
-        <div class="desk">
-            <section class="orders" aria-label="Orders">
-                <div id="log" class="log" role="log" tabindex="0">
+        @if (g.Paused || g.Slowed)
+        {
+            <p class="clock">@(g.Paused ? "Clock stopped" : "Time slowed while you write")</p>
+        }
+
+        <div id="log" class="log" role="log" tabindex="0">
                     @foreach (var line in g.Log)
                     {
                         <p class="@line.Tone.ToString().ToLowerInvariant()">@line.Text</p>
                     }
                 </div>
-                <form @onsubmit="Submit">
+
+        <div class="bar">
+            <form @onsubmit="Submit">
                     @if (_offers.Count > 0)
                     {
                         <ul id="offers" role="listbox" aria-label="Suggested orders">
@@ -50,34 +49,34 @@
                            aria-activedescendant="@(_pick >= 0 ? $"offer-{_pick}" : null)" />
                     <button type="submit">Send</button>
                 </form>
-                <div class="quick" aria-label="Common orders">
+            <div class="quick" aria-label="Common orders">
                     @foreach (var order in Quick(g))
                     {
                         <button type="button" @onclick="() => Give(order)">@order</button>
                     }
                 </div>
-            </section>
+        </div>
 
-            <section class="state" aria-label="Ship">
-                <h2>Ship</h2>
-                <dl class="gauges">
+        <section class="gauges" aria-label="Ship">
+            <dl>
                     @foreach (var (name, value, max) in Gauges(g.Ship))
                     {
                         <dt>@name</dt>
                         <dd><meter min="0" max="@max" low="@(max / 4)" value="@((int)value)"></meter><span>@((int)Math.Ceiling(value))</span></dd>
                     }
                 </dl>
-                <p class="purse"><b>@g.Ship.Money</b> crowns</p>
-                <h2>Crew</h2>
-                <ul class="crew">
-                    @foreach (var h in g.Crew.Hands)
-                    {
-                        <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@g.Post(h)</span><em>@DutyOf(h)</em></li>
-                    }
-                </ul>
-            </section>
+            <p><b>@g.Ship.Money</b> crowns</p>
+        </section>
 
-            <section class="paper" aria-label="@(g.DockedAt == null ? "Chart table" : "Market")">
+        <ul class="crew" aria-label="Crew">
+            @foreach (var h in g.Crew.Hands)
+            {
+                string? duty = DutyOf(h);
+                <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@g.Post(h)</span><em>@duty</em></li>
+            }
+        </ul>
+
+        <section class="paper" aria-label="@(g.DockedAt == null ? "Chart table" : "Market")">
                 @if (g.DockedAt is { } port)
                 {
                     <h2>@port.Name market</h2>
@@ -140,7 +139,6 @@
                     </table>
                 }
             </section>
-        </div>
     }
 </main>
 
@@ -149,9 +147,13 @@
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _sent = [];
     private Session? _game;
+    private View _view = View.Fit(1280, 720, 1);
     private string _text = "";
     private int _recall, _logged, _pick = -1;
     private List<Suggestion> _offers = [];
+
+    private string Measures => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"--w:{_view.Width * _view.PixelSize:0.##}px;--h:{_view.Height * _view.PixelSize:0.##}px;--side:{_view.Side:0}px;--px:{_view.PixelSize:0.###}px;--sea:{(_view.Height - _view.Footer - Painter.PanelHeight) * _view.PixelSize:0}px");
 
     private string Scene => _game?.DockedAt is { } p
         ? $"The ship in cross-section, moored at {p.Name}" : "Sea chart above the ship in cross-section";
@@ -168,6 +170,7 @@
     {
         if (!firstRender || !OperatingSystem.IsBrowser()) return;
         await Browser.Load();
+        Measure();
         _game = Session.Load(Browser.Saved()) ?? NewSession();
         StateHasChanged();
         await Task.Yield();
@@ -194,14 +197,23 @@
                 g.Typing = _text.Length > 0;
                 g.Update(dt);
                 _painter.Draw(g);
-                Browser.Present(_painter.Surface.Pixels, Painter.Width, Painter.Height);
+                Browser.Present(_painter.Surface.Pixels, _painter.Width, _painter.Height);
                 panels += dt;
                 if (panels < 0.25) continue;
                 panels = 0;
+                Measure();
                 Refresh();
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    private void Measure()
+    {
+        if (!OperatingSystem.IsBrowser()) return;
+        double[] window = Browser.WindowSize();
+        _view = View.Fit(window[0], window[1], window[2]);
+        _painter.Resize(_view);
     }
 
     private void Refresh()
@@ -286,7 +298,7 @@
     private static IEnumerable<string> Quick(Session g)
     {
         if (g.Sunk) return ["new game"];
-        if (g.DockedAt != null) return ["leave harbour", "buy max shells", "buy max powder", "buy max fuel", "buy max food", "repair", "help"];
+        if (g.DockedAt != null) return ["leave harbour", "resupply", "repair", "help"];
         var list = new List<string>();
         if (g.World.Ports.Any(p => Nav.Dist(p.X, p.Y, g.Ship.X, g.Ship.Y) <= Session.DockRange)) list.Add("dock");
         list.Add(g.Ship.Anchored ? "weigh anchor" : "drop anchor");
@@ -304,10 +316,10 @@
         ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
     ];
 
-    private static string DutyOf(Sailor h) => h.Duty switch
+    private static string? DutyOf(Sailor h) => h.Duty switch
     {
         Duty.Eating => "eating", Duty.Sleeping => "asleep", Duty.Sickbay => "wounded", Duty.Repairing => "repairing",
-        _ => h.Fatigue > 0.8 ? "tired" : h.Hunger > 0.8 ? "hungry" : "at post",
+        _ => h.Fatigue > 0.8 ? "tired" : h.Hunger > 0.8 ? "hungry" : null,
     };
 
     private static string Bearing(Session g, double x, double y) => Nav.Deg(Nav.Bearing(g.Ship.X, g.Ship.Y, x, y));

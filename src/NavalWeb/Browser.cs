@@ -12,6 +12,10 @@ internal static partial class Browser
     [JSImport("present", "browser")]
     internal static partial void Present([JSMarshalAs<JSType.MemoryView>] Span<int> pixels, int width, int height);
 
+    [JSImport("windowSize", "browser")]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    internal static partial double[] WindowSize();
+
     [JSImport("save", "browser")]
     internal static partial void Save(string data);
 

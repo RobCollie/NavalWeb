@@ -24,6 +24,7 @@ public sealed partial class Session
         ("report", "State of ship and contacts"),
         ("dock", "Enter a port within 800 m"),
         ("buy 10 shells / sell 5 grain", "Trade in harbour. Powder, fuel and food are sold too"),
+        ("resupply", "Fill up on shells, powder, fuel and food"),
         ("repair / upgrade guns", "Yard work in harbour"),
         ("time 1, 2 or 4 / pause / resume", "Control the clock"),
         ("new game", "Start again in new waters"),
@@ -71,6 +72,7 @@ public sealed partial class Session
             case "dock" or "moor" or "enter": Dock(); break;
             case "buy": Trade(args, true); break;
             case "sell": Trade(args, false); break;
+            case "resupply" or "restock": Resupply(); break;
             case "repair": Repair(); break;
             case "upgrade": Upgrade(words.Skip(1).ToArray()); break;
             case "time": SetTime(args); break;
@@ -354,6 +356,14 @@ public sealed partial class Session
             Ship.Money += count * SellPrice(good);
             Settled($"Sold {count} {item} for {count * SellPrice(good)} crowns.");
         }
+    }
+
+    private void Resupply()
+    {
+        if (!InHarbour()) return;
+        if (Stores.All(s => Room(s.Name) < 1)) { Say("Every store is full."); return; }
+        foreach (var (name, _) in Stores)
+            if (Room(name) > 0) Trade([name, "max"], true);
     }
 
     private void Settled(string text)

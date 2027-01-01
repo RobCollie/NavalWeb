@@ -3,7 +3,12 @@ namespace NavalWeb.Game;
 /// <summary>Draws a session: harbour or chart above, the cutaway ship below.</summary>
 public sealed class Painter
 {
-    public const int Width = 480, Height = 320, MapHeight = 196, PanelHeight = Height - MapHeight;
+    public const int ShipWidth = 480, PanelHeight = 124;
+    public int Width { get; private set; } = ShipWidth;
+    public int Height { get; private set; } = 320;
+    /// <summary>Extra sea under the keel, where the order line sits.</summary>
+    public int Footer { get; private set; }
+    public int MapHeight => Height - PanelHeight - Footer;
     private static int C(int hex) => Surface.Rgb(hex);
 
     private static readonly int Deep = C(0x1B4A5A), Mid = C(0x23596A), Shallow = C(0x39788A), Foam = C(0xA9D3CF);
@@ -12,10 +17,18 @@ public sealed class Painter
     private static readonly int Ink = C(0x0D1A20), Paper = C(0xF1E6C8), Red = C(0xD8452E), Yellow = C(0xEDBE4B), Blue = C(0x2F6DB0), White = C(0xF7F4EA);
     private static readonly int Steel = C(0x8C9AA0), SteelLight = C(0xB3BFC2), SteelDark = C(0x566469), HullRed = C(0x8E3B2F), Brass = C(0xC79A45);
 
-    public Surface Surface { get; } = new(Width, Height);
+    public Surface Surface { get; private set; } = new(ShipWidth, 320);
     private readonly int[] _terrain = new int[World.Width * World.Height];
     private World? _world;
     private double _cameraX, _cameraY;
+
+    public void Resize(View view)
+    {
+        Footer = view.Footer;
+        if (view.Width == Width && view.Height == Height) return;
+        (Width, Height) = (view.Width, view.Height);
+        Surface = new(Width, Height);
+    }
 
     public void Draw(Session s)
     {
@@ -205,7 +218,7 @@ public sealed class Painter
 
     private void Compass(Session s)
     {
-        int x = Width - 24, y = 24;
+        int x = 28, y = MapHeight - 36;
         Surface.Disc(x, y, 17, Ink);
         Surface.Ring(x, y, 16, Brass, 110);
         for (int b = 0; b < 360; b += 45) Surface.Set(x + Nav.Dx(b) * 13 + 0.5, y + Nav.Dy(b) * 13 + 0.5, Paper);
@@ -223,7 +236,7 @@ public sealed class Painter
         int[] sky = [C(0x2C4A6B), C(0x4B6685), C(0x86869A), C(0xC79A8B), C(0xE9B887), C(0xF3D29B)];
         for (int y = 0; y < MapHeight; y++)
         {
-            double band = y / 130.0 * (sky.Length - 1);
+            double band = y / (MapHeight - 66.0) * (sky.Length - 1);
             for (int x = 0; x < Width; x++)
             {
                 double dither = ((x & 1) * 2 + (y & 1) * 3) % 4 / 4.0;
@@ -232,6 +245,8 @@ public sealed class Painter
         }
         var rng = new Random(s.DockedAt!.Name.Length * 131 + s.DockedAt.Name[0]);
         int phase = rng.Next(100);
+        // The town is drawn 196 pixels tall and stands at the foot of however much sky there is.
+        Surface.OriginY = MapHeight - 196;
         for (int x = 0; x < Width; x++)
         {
             int far = 96 - (int)(14 * Math.Sin((x + phase) / 53.0) + 8 * Math.Sin((x + phase) / 21.0));
@@ -248,21 +263,21 @@ public sealed class Painter
                 House(x, ground - h, w, h, walls[rng.Next(walls.Length)], row == 0 ? 0.35 : 0, rng);
                 x += w + rng.Next(0, 5);
             }
-        Lighthouse(436, s.Clock);
+        Lighthouse(Width / 2 + 102, s.Clock);
         // Quay with bollards, crates and a crane.
         Surface.Rect(0, 168, Width, 28, C(0x6E675C));
         Surface.Rect(0, 168, Width, 2, C(0xA59C88));
         for (int x = 0; x < Width; x += 20) Surface.Rect(x + 7, 174, 1, 22, C(0x585247));
-        for (int y = 178; y < MapHeight; y += 8) Surface.Rect(0, y, Width, 1, C(0x585247));
+        for (int y = 178; y < 196; y += 8) Surface.Rect(0, y, Width, 1, C(0x585247));
         for (int x = 30; x < Width; x += 90) { Surface.Rect(x, 163, 6, 5, Ink); Surface.Rect(x - 1, 162, 8, 2, SteelDark); }
         for (int i = 0; i < 7; i++)
         {
-            int x = 300 + i % 4 * 13, y = 158 - i / 4 * 10;
+            int x = Width / 2 + 24 + i % 4 * 13, y = 158 - i / 4 * 10;
             Surface.Rect(x, y, 12, 10, C(0x8A5E36));
             Surface.Frame(x, y, 12, 10, C(0x5B3B22));
             Surface.Line(x, y, x + 11, y + 9, C(0x5B3B22));
         }
-        Crane(150 + (int)Math.Round(Math.Sin(s.Clock * 0.25) * 18), s.Clock);
+        Crane(Width / 2 - 100 + (int)Math.Round(Math.Sin(s.Clock * 0.25) * 18), s.Clock);
         for (int i = 0; i < 4; i++)
         {
             double t = s.Clock * (7 + i) + i * 140;
@@ -270,15 +285,16 @@ public sealed class Painter
             Surface.Line(gx - 3, gy - flap * 2, gx, gy, White);
             Surface.Line(gx, gy, gx + 3, gy - flap * 2, White);
         }
+        Surface.OriginY = 0;
         string name = s.DockedAt.Name;
-        int sign = Surface.TextWidth(name) * 2 + 16;
-        Surface.Rect(12, 12, sign, 22, Ink);
-        Surface.Frame(13, 13, sign - 2, 20, Brass);
-        BigText(20, 18, name, Paper);
+        int sign = Surface.TextWidth(name) * 2 + 16, left = (Width - sign) / 2;
+        Surface.Rect(left, 28, sign, 22, Ink);
+        Surface.Frame(left + 1, 29, sign - 2, 20, Brass);
+        BigText(left + 8, 34, name, Paper);
         const string title = "BEARING 045";
-        int tx = Width - Surface.TextWidth(title) * 2 - 14;
-        BigText(tx + 1, 19, title, Ink);
-        BigText(tx, 18, title, Yellow);
+        int tx = Width / 2 - Surface.TextWidth(title);
+        BigText(tx + 1, 11, title, Ink);
+        BigText(tx, 10, title, Yellow);
     }
 
     private void BigText(int x, int y, string text, int color)
@@ -344,7 +360,7 @@ public sealed class Painter
         var ship = s.Ship;
         bool sea = s.DockedAt == null;
         _bob = s.Sunk ? 30 : sea && !s.Paused ? (int)Math.Round(Math.Sin(s.Clock * 1.3) * (0.6 + ship.Speed / 18)) : 0;
-        Surface.Rect(0, MapHeight, Width, PanelHeight, sea ? C(0x8FB2B8) : C(0x6E675C));
+        Surface.Rect(0, MapHeight, Width, Height - MapHeight, sea ? C(0x8FB2B8) : C(0x6E675C));
         if (sea)
             for (int y = 0; y < 72; y += 2) Surface.Rect(0, MapHeight + y, Width, 1, C(0x9DBDBF));
         else
@@ -355,6 +371,8 @@ public sealed class Painter
             }
         int waterline = MapHeight + Draught + 76;
         Surface.Rect(0, waterline, Width, Height - waterline, Mid);
+        int margin = (Width - ShipWidth) / 2;
+        Surface.OriginX = margin;
 
         Hull();
         Superstructure(s);
@@ -372,13 +390,14 @@ public sealed class Painter
 
         // Sea in front of the hull: a thin moving surface and a tint outside the cutaway.
         double drift = s.Clock * (sea ? 4 + ship.Speed * 2 : 4);
-        for (int x = 0; x < Width; x++)
+        for (int x = -margin; x < Width - margin; x++)
         {
             int wave = (int)Math.Round(Math.Sin((x + drift) / 9) + Math.Sin((x + drift * 0.6) / 23));
             bool outside = x < HullLeft(76) || x > HullRight(76);
             if (outside) Surface.Rect(x, waterline + wave, 1, 2, Foam);
             else if (((x + (int)drift) & 7) < 3) Surface.Set(x, waterline + wave, Foam);
         }
+        Surface.OriginX = 0;
         if (s.Sunk) Surface.Blend(0, waterline - 6, Width, Height - waterline + 6, Deep, 0.7);
     }
 

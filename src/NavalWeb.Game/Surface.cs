@@ -7,6 +7,10 @@ public sealed class Surface(int width, int height)
     public int Height { get; } = height;
     public int[] Pixels { get; } = new int[width * height];
 
+    /// <summary>Added to every coordinate, so a scene can be drawn in its own space.</summary>
+    public int OriginX { get; set; }
+    public int OriginY { get; set; }
+
     public static int Rgb(int hex) =>
         unchecked((int)0xFF000000) | ((hex & 0xFF) << 16) | (hex & 0xFF00) | ((hex >> 16) & 0xFF);
 
@@ -19,6 +23,8 @@ public sealed class Surface(int width, int height)
 
     public void Set(int x, int y, int color)
     {
+        x += OriginX;
+        y += OriginY;
         if ((uint)x < (uint)Width && (uint)y < (uint)Height) Pixels[y * Width + x] = color;
     }
 
@@ -26,6 +32,8 @@ public sealed class Surface(int width, int height)
 
     public void Rect(int x, int y, int w, int h, int color)
     {
+        x += OriginX;
+        y += OriginY;
         int x0 = Math.Max(0, x), x1 = Math.Min(Width, x + w);
         if (x1 <= x0) return;
         for (int r = Math.Max(0, y); r < Math.Min(Height, y + h); r++)
@@ -34,6 +42,8 @@ public sealed class Surface(int width, int height)
 
     public void Blend(int x, int y, int w, int h, int color, double t)
     {
+        x += OriginX;
+        y += OriginY;
         for (int r = Math.Max(0, y); r < Math.Min(Height, y + h); r++)
             for (int c = Math.Max(0, x); c < Math.Min(Width, x + w); c++)
                 Pixels[r * Width + c] = Mix(Pixels[r * Width + c], color, t);

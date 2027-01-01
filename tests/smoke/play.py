@@ -33,6 +33,15 @@ try:
 
         time.sleep(2)
         shot("harbour")
+        for w, h in ((1920, 1080), (1280, 720)):
+            page.set_viewport_size({"width": w, "height": h})
+            time.sleep(0.7)
+            shot(f"harbour-{w}")
+            fits = page.evaluate("""() => { const c = document.getElementById("view").getBoundingClientRect();
+              return [c.width >= innerWidth, c.height >= innerHeight, document.documentElement.scrollHeight <= innerHeight]; }""")
+            assert all(fits), (w, h, fits)
+            market = page.evaluate("(() => { const p = document.querySelector('.paper'); return [p.scrollHeight, p.clientHeight]; })()")
+            assert market[0] <= market[1], ("the market does not fit", w, h, market)
         print("frames per second in harbour", page.evaluate(COUNT))
         order("buy 5 grain")
         order("leave harbour")
@@ -85,6 +94,10 @@ try:
         time.sleep(0.2)
         print("history", page.input_value("#order"))
         page.fill("#order", "")
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        time.sleep(0.7)
+        shot("sea-1920")
+        print("frames per second at 1920 by 1080", page.evaluate(COUNT))
         page.set_viewport_size({"width": 390, "height": 844})
         time.sleep(0.5)
         page.screenshot(path=shots / "phone.png", full_page=True)

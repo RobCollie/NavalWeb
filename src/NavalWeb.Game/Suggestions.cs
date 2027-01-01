@@ -10,7 +10,7 @@ public sealed record Suggestion(string Text, string Note)
 public sealed partial class Session
 {
     public const double SightingKept = 120, SolutionKept = 12;
-    private const int MaxSuggestions = 7;
+    private const int MaxSuggestions = 5;
 
     private sealed record Mark(string Bearing, int Range, string Note, string[] Words);
 
@@ -111,6 +111,7 @@ public sealed partial class Session
     private IEnumerable<Suggestion> HarbourOrders()
     {
         yield return new("leave harbour", "Put to sea");
+        yield return new("resupply", "Fill every store");
         foreach (var (name, price) in Stores) yield return new($"buy max {name}", $"{price} each");
         for (int i = 0; i < Goods.All.Length; i++) yield return new($"buy max {Goods.All[i].Name}", $"{Price(i)} each");
         for (int i = 0; i < Goods.All.Length; i++)
