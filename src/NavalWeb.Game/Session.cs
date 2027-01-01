@@ -95,6 +95,10 @@ public sealed partial class Session
     /// <summary>Set while the player is writing an order. Time slows if the enemy is near.</summary>
     public bool Typing { get; set; }
     public bool Slowed => Typing && InDanger;
+    /// <summary>The player has opened the ship view at sea.</summary>
+    public bool ShipView { get; set; }
+    /// <summary>In harbour, and when she goes down, the ship is always on show.</summary>
+    public bool ShipShown => ShipView || DockedAt != null || Sunk;
     public double Clock { get; private set; }
     /// <summary>Seconds of sailing. Stands still in harbour and while paused, unlike Clock.</summary>
     public double SeaTime { get; private set; }
@@ -209,6 +213,7 @@ public sealed partial class Session
             s.Speed = s.OrderedSpeed = 0;
             s.Plot.Clear();
             Say("That is the edge of the chart. Engines stopped.", Tone.Bad);
+            FaceOpenWater();
             return;
         }
         if (World.IsLand(nx, ny))

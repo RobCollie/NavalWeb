@@ -330,7 +330,46 @@ public class SessionTests
         g.Order("leave harbour");
         Run(g, 3);
         painter.Draw(g);
+        Assert.Equal(v.Height, painter.MapHeight);
+        g.Ship.Y = World.Height - 8;
+        painter.Draw(g);
         Assert.DoesNotContain(0, painter.Surface.Pixels);
+        g.Order("ship");
+        painter.Draw(g);
+        Assert.Equal(v.Height - v.Footer - Painter.PanelHeight, painter.MapHeight);
+        Assert.DoesNotContain(0, painter.Surface.Pixels);
+    }
+
+    [Fact]
+    public void The_edge_of_the_chart_does_not_trap_the_ship()
+    {
+        var g = AtSea();
+        (g.Ship.X, g.Ship.Y) = (World.Width - 8, World.Height - 8);
+        g.Ship.Heading = 135;
+        g.Order("course 135");
+        g.Order("ahead full");
+        Run(g, 5);
+        Assert.Contains(g.Log, l => l.Text.StartsWith("That is the edge"));
+        var (x, y) = (g.Ship.X, g.Ship.Y);
+        g.Order("ahead full");
+        Run(g, 8);
+        Assert.True(Nav.Dist(x, y, g.Ship.X, g.Ship.Y) > 15);
+    }
+
+    [Fact]
+    public void The_ship_view_opens_and_closes()
+    {
+        var g = new Session(7);
+        Assert.True(g.ShipShown);
+        g.Order("leave harbour");
+        Assert.False(g.ShipShown);
+        g.Order("ship");
+        Assert.True(g.ShipShown);
+        g.Order("ship");
+        Assert.False(g.ShipShown);
+        g.Order("ship");
+        g.Order("chart");
+        Assert.False(g.ShipShown);
     }
 
     [Fact]

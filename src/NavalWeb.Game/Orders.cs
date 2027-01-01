@@ -20,6 +20,7 @@ public sealed partial class Session
         ("fire B, then Tab", "Fill in the last sighting of contact B"),
         ("solve B", "Ask the bridge for a firing solution on contact B"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
+        ("ship", "Open or close the ship view at sea"),
         ("assign Toft Moss", "Swap the posts of two sailors"),
         ("report", "State of ship and contacts"),
         ("dock", "Enter a port within 800 m"),
@@ -75,6 +76,10 @@ public sealed partial class Session
             case "resupply" or "restock": Resupply(); break;
             case "repair": Repair(); break;
             case "upgrade": Upgrade(words.Skip(1).ToArray()); break;
+            case "ship" or "chart":
+                ShipView = head == "ship" && !ShipView;
+                Say(DockedAt != null ? "The ship stays in view while we are in harbour." : ShipView ? "Ship view open." : "Ship view closed.");
+                break;
             case "time": SetTime(args); break;
             case "pause": Paused = true; Say("The clock is stopped. Orders can still be given."); break;
             case "resume" or "unpause": Paused = false; Say("The clock is running."); break;

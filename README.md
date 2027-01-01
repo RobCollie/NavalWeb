@@ -30,6 +30,7 @@ dotnet test tests/NavalWeb.Game.Tests
 | `drop anchor`, `weigh anchor` | Hold position, or get under way |
 | `fire fore 120 4000` | Fire `fore`, `aft` or `all` on a bearing and range |
 | `solve B` | Ask for a firing solution on contact B |
+| `ship`, `chart` | Open the ship view at sea, or go back to the full chart |
 | `action stations`, `stand down` | Keep all hands at their posts, or let them eat and sleep |
 | `buy 10 shells`, `sell 5 grain`, `repair`, `upgrade guns` | Harbour business |
 

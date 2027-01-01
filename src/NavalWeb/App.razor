@@ -1,7 +1,7 @@
 @implements IDisposable
 @using System.Diagnostics
 
-<main class="@(_view.FullPage ? "full" : "stacked")" style="@Measures">
+<main class="@(_view.FullPage ? "full" : "stacked") @(_game is { ShipShown: false } ? "chart" : "ship")" style="@Measures">
     <canvas id="view" hidden="@(_game is null)" role="img" aria-label="@Scene"></canvas>
 
     @if (_game is not { } g)
@@ -57,25 +57,7 @@
                 </div>
         </div>
 
-        <section class="gauges" aria-label="Ship">
-            <dl>
-                    @foreach (var (name, value, max) in Gauges(g.Ship))
-                    {
-                        <dt>@name</dt>
-                        <dd><meter min="0" max="@max" low="@(max / 4)" value="@((int)value)"></meter><span>@((int)Math.Ceiling(value))</span></dd>
-                    }
-                </dl>
-            <p><b>@g.Ship.Money</b> crowns</p>
-        </section>
-
-        <ul class="crew" aria-label="Crew">
-            @foreach (var h in g.Crew.Hands)
-            {
-                string? duty = DutyOf(h);
-                <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@g.Post(h)</span><em>@duty</em></li>
-            }
-        </ul>
-
+        <div class="status">
         <section class="paper" aria-label="@(g.DockedAt == null ? "Chart table" : "Market")">
                 @if (g.DockedAt is { } port)
                 {
@@ -139,6 +121,28 @@
                     </table>
                 }
             </section>
+
+        <section class="gauges" aria-label="Ship">
+            <dl>
+                    @foreach (var (name, value, max) in Gauges(g.Ship))
+                    {
+                        <dt>@name</dt>
+                        <dd><meter min="0" max="@max" low="@(max / 4)" value="@((int)value)"></meter><span>@((int)Math.Ceiling(value))</span></dd>
+                    }
+                </dl>
+            <p><b>@g.Ship.Money</b> crowns</p>
+            <p class="hands">@Hands(g)</p>
+        </section>
+
+        </div>
+
+        <ul class="crew" aria-label="Crew">
+            @foreach (var h in g.Crew.Hands)
+            {
+                string? duty = DutyOf(h);
+                <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@g.Post(h)</span><em>@duty</em></li>
+            }
+        </ul>
     }
 </main>
 
@@ -305,6 +309,7 @@
         if (!g.Ship.Anchored) list.Add(g.Ship.OrderedSpeed > 0 ? "stop" : "ahead full");
         list.Add(g.Crew.ActionStations ? "stand down" : "action stations");
         if (g.Contacts.FirstOrDefault() is { } near) list.Add($"solve {near.Tag}");
+        list.Add(g.ShipView ? "chart view" : "ship view");
         list.Add(g.Paused ? "resume" : "pause");
         list.Add("help");
         return list;
@@ -315,6 +320,13 @@
         ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, Ship.MaxFood),
         ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
     ];
+
+    /// <summary>One line on the crew, for when the full list is out of sight.</summary>
+    private static string Hands(Session g)
+    {
+        var busy = g.Crew.Hands.Select(DutyOf).OfType<string>().GroupBy(d => d).Select(d => $"{d.Count()} {d.Key}").ToList();
+        return busy.Count == 0 ? "All hands at their posts" : "Crew: " + string.Join(", ", busy);
+    }
 
     private static string? DutyOf(Sailor h) => h.Duty switch
     {

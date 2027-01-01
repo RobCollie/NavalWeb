@@ -104,6 +104,7 @@ public sealed partial class Session
         if (Crew.ActionStations) yield return new("stand down", "Let the crew eat and sleep");
         else yield return new("action stations", "Keep every hand at their post");
         if (World.Ports.Any(p => Nav.Dist(p.X, p.Y, Ship.X, Ship.Y) <= DockRange)) yield return new("dock", "Enter port");
+        yield return new("ship", ShipView ? "Close the ship view" : "Open the ship view");
         foreach (int t in new[] { 1, 2, 4 }) yield return new($"time {t}", "Clock speed");
         yield return Paused ? new("resume", "Start the clock") : new("pause", "Stop the clock");
     }
