@@ -62,6 +62,9 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0 6px 0 0; text-align: right; border-bottom: 1px solid var(--paper-line); font-weight: 400; }
 th { font-size: 13px; }
 th:first-child, td:first-child { text-align: left; }
+.aim { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.aim:hover { background: none; color: #9a2c19; }
+.aim:focus-visible { outline-color: var(--paper-ink); }
 .foe td { color: #9a2c19; }
 
 /* The picture fills the window. Panels keep to the corners, clear of the ship on the chart. */
@@ -77,7 +80,7 @@ th:first-child, td:first-child { text-align: left; }
 .full .crew span { overflow: hidden; text-overflow: ellipsis; }
 .full .bar { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; gap: 10px; align-items: center; }
 .full form { flex: 1 1 420px; max-width: 640px; }
-.full .quick { flex: 0 1 auto; flex-wrap: nowrap; }
+.full .quick { flex: 0 0 auto; flex-wrap: nowrap; }
 
 /* The ship view has the full crew list, so the one-line summary is only for the chart. */
 .status { display: contents; }

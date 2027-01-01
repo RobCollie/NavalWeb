@@ -175,15 +175,16 @@ public class SessionTests
     }
 
     [Fact]
-    public void Fire_is_completed_with_the_sighting()
+    public void Fire_is_completed_with_a_solution()
     {
         var (g, e) = WithContact();
-        string aim = $"{Nav.Deg(Nav.Bearing(g.Ship.X, g.Ship.Y, e.SeenX, e.SeenY))} {Nav.Metres(Nav.Dist(g.Ship.X, g.Ship.Y, e.SeenX, e.SeenY))}";
+        var (bearing, range) = g.Solution(e);
+        string aim = $"{Nav.Deg(bearing)} {Nav.Metres(range)}";
         Assert.Equal("fire all " + aim, g.Suggest("f")[0].Text);
         Assert.Equal("fire aft " + aim, g.Suggest("fire af")[0].Text);
         Assert.Equal("fire fore " + aim, g.Suggest($"fire fore {e.Tag}")[0].Text);
         Assert.Equal("fire all " + aim, g.Suggest($"fire {e.Name}")[0].Text);
-        Assert.Contains("in sight", g.Suggest("fire")[0].Note);
+        Assert.Contains("firing solution", g.Suggest("fire")[0].Note);
     }
 
     [Fact]
@@ -202,11 +203,22 @@ public class SessionTests
     }
 
     [Fact]
-    public void A_fresh_solution_is_offered_first()
+    public void A_solution_is_written_out_as_an_order()
     {
         var (g, e) = WithContact();
-        g.Order($"solve {e.Tag}");
-        Assert.Contains("solution", g.Suggest("fire")[0].Note);
+        foreach (string ask in new[] { $"solve {e.Tag}", $"firing solution {e.Tag}", "solve", "firing solution" })
+        {
+            g.Order(ask);
+            var (bearing, range) = g.Solution(e);
+            Assert.Equal($"fire all {Nav.Deg(bearing)} {Nav.Metres(range)}", g.Draft);
+        }
+        g.Order(g.Draft!);
+        Assert.NotEmpty(g.Shots);
+        Assert.Null(g.Draft);
+        e.X = g.Ship.X + 130;
+        g.Order("solve");
+        Assert.Null(g.Draft);
+        Assert.Contains("Out of reach", Last(g));
     }
 
     [Fact]

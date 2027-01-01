@@ -29,12 +29,12 @@ dotnet test tests/NavalWeb.Game.Tests
 | `plot 045 4000 090 2500` | Follow legs of bearing and metres |
 | `drop anchor`, `weigh anchor` | Hold position, or get under way |
 | `fire fore 120 4000` | Fire `fore`, `aft` or `all` on a bearing and range |
-| `solve B` | Ask for a firing solution on contact B |
+| `solve B` | Get a firing solution on contact B, ready to send |
 | `ship`, `chart` | Open the ship view at sea, or go back to the full chart |
 | `action stations`, `stand down` | Keep all hands at their posts, or let them eat and sleep |
 | `buy 10 shells`, `sell 5 grain`, `repair`, `upgrade guns` | Harbour business |
 
-Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another. `fire` offers every ship at its last sighting, and a name works in place of the numbers: `fire aft b`, `course ravnsholm`.
+Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another. `fire` offers a firing solution on every ship in sight, and its last sighting, and a name works in place of the numbers: `fire aft b`, `course ravnsholm`.
 
 Type `help` in the game for the full list. The game saves in the browser when you dock or trade.
 

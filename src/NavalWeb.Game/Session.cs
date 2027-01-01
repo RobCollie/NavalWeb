@@ -14,7 +14,6 @@ public sealed class Enemy(EnemyClass type, string name, char tag)
     public bool Sighted;
     /// <summary>Where the lookout last saw this ship, and when.</summary>
     public double SeenX, SeenY, SeenAt = double.NegativeInfinity;
-    public (double Bearing, double Range, double At)? Solved;
     public string Title => $"{Type.Name} {Name}";
 }
 
