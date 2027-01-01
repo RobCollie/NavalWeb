@@ -2,7 +2,7 @@
 @using System.Diagnostics
 
 <main>
-    <div class="glass">
+    <div class="glass" hidden="@(_game is null)">
         <canvas id="view" width="@Painter.Width" height="@Painter.Height" role="img" aria-label="@Scene"></canvas>
         @if (_game is { } shown && (shown.Paused || shown.Slowed))
         {
@@ -12,7 +12,7 @@
 
     @if (_game is not { } g)
     {
-        <p class="wait">Raising steam…</p>
+        <p class="wait"><img class="crest" src="logo.svg" width="300" height="320" alt="Bearing 045">Raising steam…</p>
     }
     else
     {

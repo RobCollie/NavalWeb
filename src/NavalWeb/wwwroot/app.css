@@ -8,7 +8,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--deep); color: var(--ink); }
 main { max-width: 1440px; margin: 0 auto; padding: 12px; }
-.wait { padding: 20vh 0; text-align: center; }
+.wait { margin: 0; padding: 15vh 0; text-align: center; }
+.crest { display: block; width: min(300px, 60vw); height: auto; margin: 0 auto 16px; }
 
 .glass { position: relative; width: min(100%, calc((100vh - 300px) * 1.5)); min-width: min(100%, 480px); margin: 0 auto; }
 canvas { display: block; width: 100%; aspect-ratio: 3 / 2; image-rendering: pixelated; background: #14262e; }
