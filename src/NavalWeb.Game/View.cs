@@ -23,7 +23,7 @@ public readonly record struct View(int Width, int Height, int Footer, double Pix
             int w = (int)Math.Ceiling(width / pixel), h = (int)Math.Ceiling(height / pixel);
             int footer = (int)Math.Ceiling(OrderLine / pixel);
             var view = new View(w, h, footer, pixel, true);
-            if (pixel < 1.5 || w > World.Width || h - footer - Painter.PanelHeight > World.Height) break;
+            if (pixel < 1.5 || w > World.Width || h > World.Height) break;
             if (h >= 300 && view.Side >= SideRoom) return view;
         }
         double size = Math.Max(Math.Floor(width * density / Painter.ShipWidth) / density, width / World.Width);

@@ -79,6 +79,18 @@ th:first-child, td:first-child { text-align: left; }
 .full form { flex: 1 1 420px; max-width: 640px; }
 .full .quick { flex: 0 1 auto; flex-wrap: nowrap; }
 
+/* The ship view has the full crew list, so the one-line summary is only for the chart. */
+.status { display: contents; }
+.hands { display: none; }
+
+/* Chart only: everything sits along the bottom and leaves the sea open. */
+.full.chart .log { top: auto; bottom: 64px; height: 156px; width: min(36vw, 480px); }
+.full.chart .status { position: absolute; display: block; right: 12px; bottom: 64px; width: 310px; max-height: calc(100vh - 76px); overflow-y: auto; }
+.full.chart .status > * { position: static; width: auto; max-width: none; max-height: none; }
+.full.chart .gauges { font-size: 13px; }
+.full.chart .hands { display: block; }
+.full.chart .crew { display: none; }
+
 .stacked canvas { max-width: none; }
 .stacked { overflow-x: hidden; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding-bottom: 12px; }
 .stacked > * { grid-column: 1 / -1; margin-inline: 8px; }

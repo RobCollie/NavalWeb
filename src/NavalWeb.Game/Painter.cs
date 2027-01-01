@@ -8,7 +8,7 @@ public sealed class Painter
     public int Height { get; private set; } = 320;
     /// <summary>Extra sea under the keel, where the order line sits.</summary>
     public int Footer { get; private set; }
-    public int MapHeight => Height - PanelHeight - Footer;
+    public int MapHeight => _shipShown ? Height - PanelHeight - Footer : Height;
     private static int C(int hex) => Surface.Rgb(hex);
 
     private static readonly int Deep = C(0x1B4A5A), Mid = C(0x23596A), Shallow = C(0x39788A), Foam = C(0xA9D3CF);
@@ -21,6 +21,7 @@ public sealed class Painter
     private readonly int[] _terrain = new int[World.Width * World.Height];
     private World? _world;
     private double _cameraX, _cameraY;
+    private bool _shipShown = true;
 
     public void Resize(View view)
     {
@@ -32,9 +33,10 @@ public sealed class Painter
 
     public void Draw(Session s)
     {
+        _shipShown = s.ShipShown;
         if (_world != s.World) PaintTerrain(s.World);
         if (s.DockedAt != null) Harbour(s); else Chart(s);
-        ShipPanel(s);
+        if (_shipShown) ShipPanel(s);
     }
 
     // ---- Chart ----
@@ -61,11 +63,18 @@ public sealed class Painter
     private void Chart(Session s)
     {
         var ship = s.Ship;
+        // With the chart full size, the log and status lie over its foot. The chart may scroll past
+        // the southern edge so that the ship never sails underneath them.
+        double overrun = _shipShown ? 0 : MapHeight / 3.0;
         _cameraX = Math.Floor(Math.Clamp(ship.X - Width / 2.0, 0, World.Width - Width));
-        _cameraY = Math.Floor(Math.Clamp(ship.Y - MapHeight / 2.0, 0, World.Height - MapHeight));
+        _cameraY = Math.Floor(Math.Clamp(ship.Y - MapHeight / 2.0, 0, World.Height - MapHeight + overrun));
         int cx = (int)_cameraX, cy = (int)_cameraY;
         for (int y = 0; y < MapHeight; y++)
-            _terrain.AsSpan((cy + y) * World.Width + cx, Width).CopyTo(Surface.Pixels.AsSpan(y * Width));
+        {
+            var row = Surface.Pixels.AsSpan(y * Width, Width);
+            if (cy + y < World.Height) _terrain.AsSpan((cy + y) * World.Width + cx, Width).CopyTo(row);
+            else row.Fill(Ink);
+        }
         Waves(s, cx, cy);
         DrawFog(s, cx, cy);
 
@@ -218,7 +227,7 @@ public sealed class Painter
 
     private void Compass(Session s)
     {
-        int x = 28, y = MapHeight - 36;
+        int x = 28, y = _shipShown ? MapHeight - 36 : 26;
         Surface.Disc(x, y, 17, Ink);
         Surface.Ring(x, y, 16, Brass, 110);
         for (int b = 0; b < 360; b += 45) Surface.Set(x + Nav.Dx(b) * 13 + 0.5, y + Nav.Dy(b) * 13 + 0.5, Paper);
