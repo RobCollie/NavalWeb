@@ -18,6 +18,14 @@ export function load() {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
+// While suggestions are open, Tab and the arrows belong to the list. Shift+Tab always leaves.
+export function guardKeys() {
+  document.getElementById("order")?.addEventListener("keydown", e => {
+    const open = e.target.getAttribute("aria-expanded") === "true";
+    if ((open && e.key === "Tab" && !e.shiftKey) || e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+  });
+}
+
 export function focusOrder() {
   document.getElementById("order")?.focus();
 }

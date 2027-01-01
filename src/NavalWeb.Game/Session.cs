@@ -12,6 +12,9 @@ public sealed class Enemy(EnemyClass type, string name, char tag)
     public char Tag { get; } = tag;
     public double X, Y, Heading, Speed, Hp = type.Hp, Reload = type.Reload, GoalX, GoalY, AvoidTimer;
     public bool Sighted;
+    /// <summary>Where the lookout last saw this ship, and when.</summary>
+    public double SeenX, SeenY, SeenAt = double.NegativeInfinity;
+    public (double Bearing, double Range, double At)? Solved;
     public string Title => $"{Type.Name} {Name}";
 }
 
@@ -73,7 +76,8 @@ public sealed partial class Session
     private readonly Random _rng;
     private double _accumulator, _spawnTimer;
     private int _enemySerial;
-    private bool _warnedFuel, _warnedFood, _warnedLand;
+    private bool _warnedFuel, _warnedFood;
+    private double _landWarning = double.NegativeInfinity;
 
     public World World { get; }
     public Ship Ship { get; } = new();
@@ -92,10 +96,14 @@ public sealed partial class Session
     public bool Typing { get; set; }
     public bool Slowed => Typing && InDanger;
     public double Clock { get; private set; }
+    /// <summary>Seconds of sailing. Stands still in harbour and while paused, unlike Clock.</summary>
+    public double SeaTime { get; private set; }
     public int ShipsSunk { get; private set; }
     public bool SaveRequested { get; set; }
 
     public IEnumerable<Enemy> Contacts => Enemies.Where(CanSee).OrderBy(e => Nav.Dist(Ship.X, Ship.Y, e.X, e.Y));
+    public IEnumerable<Enemy> Sightings => Enemies.Where(e => SeaTime - e.SeenAt <= SightingKept)
+        .OrderByDescending(CanSee).ThenBy(e => CanSee(e) ? Nav.Dist(Ship.X, Ship.Y, e.X, e.Y) : SeaTime - e.SeenAt);
     public bool InDanger => DockedAt == null && !Sunk &&
         (Enemies.Any(CanSee) || Shots.Count > 0 || World.Forts.Any(f => f.Alive && f.Known && Nav.Dist(Ship.X, Ship.Y, f.X, f.Y) < 130));
 
@@ -153,6 +161,7 @@ public sealed partial class Session
         foreach (var s in Ship.Sections) s.Flash = Math.Max(0, s.Flash - dt);
         if (DockedAt != null) return;
 
+        SeaTime += dt;
         Steer(dt);
         World.Reveal(Ship.X, Ship.Y, SightNow);
         Lookout();
@@ -251,6 +260,7 @@ public sealed partial class Session
             }
             else if (!visible && e.Sighted) Say($"Lost sight of {e.Title}.");
             e.Sighted = visible;
+            if (visible) (e.SeenX, e.SeenY, e.SeenAt) = (e.X, e.Y, SeaTime);
         }
         foreach (var f in World.Forts.Where(f => !f.Known && Nav.Dist(Ship.X, Ship.Y, f.X, f.Y) <= SightNow))
         {
@@ -270,9 +280,9 @@ public sealed partial class Session
         double steering = Math.Abs(Nav.Turn(Ship.Heading, Ship.OrderedCourse)) > 5 ? Ship.OrderedCourse : Ship.Heading;
         double reach = Ship.Plot.Count > 0 ? Math.Min(warning, Nav.Dist(Ship.X, Ship.Y, Ship.Plot[0].X, Ship.Plot[0].Y)) : warning;
         double clear = World.ClearWater(Ship.X, Ship.Y, steering, reach);
-        if (clear >= reach) { _warnedLand = false; return; }
-        if (_warnedLand || Ship.Speed < 1) return;
-        _warnedLand = true;
+        // One call is enough for a while. A turning ship sweeps past many headlands.
+        if (clear >= reach || Ship.Speed < 1 || SeaTime - _landWarning < 15) return;
+        _landWarning = SeaTime;
         TimeScale = 1;
         bool land = World.IsLand(Ship.X + Nav.Dx(steering) * clear, Ship.Y + Nav.Dy(steering) * clear);
         Say($"{(land ? "Land" : "Edge of the chart")} ahead, {Nav.Metres(clear)} m! Change course or stop.", Tone.Bad);

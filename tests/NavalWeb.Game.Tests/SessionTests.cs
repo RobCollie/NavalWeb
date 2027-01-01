@@ -107,6 +107,7 @@ public class SessionTests
         int aground = g.Log.FindIndex(l => l.Text.StartsWith("Aground"));
         int warned = g.Log.FindIndex(l => l.Text.StartsWith("Land ahead"));
         Assert.InRange(warned, 0, aground - 1);
+        Assert.InRange(g.Log.Count(l => l.Text.StartsWith("Land ahead")), 1, 3);
     }
 
     [Fact]
@@ -160,6 +161,71 @@ public class SessionTests
         }
         Assert.Equal(1, g.ShipsSunk);
         Assert.True(g.Ship.Money > 250);
+    }
+
+    private static (Session, Enemy) WithContact()
+    {
+        var g = new Session(7);
+        g.Order("leave harbour");
+        g.Enemies.RemoveRange(1, g.Enemies.Count - 1);
+        var e = g.Enemies[0];
+        (e.X, e.Y) = (g.Ship.X + 60, g.Ship.Y);
+        g.Update(0.06);
+        return (g, e);
+    }
+
+    [Fact]
+    public void Fire_is_completed_with_the_sighting()
+    {
+        var (g, e) = WithContact();
+        string aim = $"{Nav.Deg(Nav.Bearing(g.Ship.X, g.Ship.Y, e.SeenX, e.SeenY))} {Nav.Metres(Nav.Dist(g.Ship.X, g.Ship.Y, e.SeenX, e.SeenY))}";
+        Assert.Equal("fire all " + aim, g.Suggest("f")[0].Text);
+        Assert.Equal("fire aft " + aim, g.Suggest("fire af")[0].Text);
+        Assert.Equal("fire fore " + aim, g.Suggest($"fire fore {e.Tag}")[0].Text);
+        Assert.Equal("fire all " + aim, g.Suggest($"fire {e.Name}")[0].Text);
+        Assert.Contains("in sight", g.Suggest("fire")[0].Note);
+    }
+
+    [Fact]
+    public void A_lost_contact_keeps_its_last_sighting_for_a_while()
+    {
+        var (g, e) = WithContact();
+        var (x, y) = (e.SeenX, e.SeenY);
+        g.Order("drop anchor");
+        (e.X, e.Y) = (g.Ship.X > 480 ? 20 : 940, g.Ship.Y > 320 ? 20 : 620);
+        Run(g, 10);
+        Assert.Equal((x, y), (e.SeenX, e.SeenY));
+        Assert.Contains("last seen 10 s ago", g.Suggest("fire")[0].Note);
+        new Painter().Draw(g);
+        e.SeenAt = g.SeaTime - Session.SightingKept - 1;
+        Assert.DoesNotContain(g.Suggest("fire"), s => s.Note.Contains("last seen"));
+    }
+
+    [Fact]
+    public void A_fresh_solution_is_offered_first()
+    {
+        var (g, e) = WithContact();
+        g.Order($"solve {e.Tag}");
+        Assert.Contains("solution", g.Suggest("fire")[0].Note);
+    }
+
+    [Fact]
+    public void Suggestions_fit_the_situation_and_are_valid_orders()
+    {
+        var g = new Session(7);
+        Assert.Empty(g.Suggest(""));
+        Assert.Equal("leave harbour", g.Suggest("l")[0].Text);
+        Assert.Empty(g.Suggest("fire"));
+        Assert.Equal("assign toft ", g.Suggest("assign to")[0].Text);
+        Assert.Equal("assign toft moss", g.Suggest("assign toft mo")[0].Text);
+        g.Order("leave harbour");
+        Assert.Contains(g.Home.Name, g.Suggest($"course {g.Home.Name[..4]}")[0].Note);
+        foreach (string start in "abcdefghijklmnopqrstuvwxyz".Select(c => c.ToString()))
+            foreach (var s in g.Suggest(start).Where(s => s.Complete && s.Text != "new game"))
+            {
+                g.Order(s.Text);
+                Assert.DoesNotContain("order book. Type", g.Log[^1].Text);
+            }
     }
 
     [Fact]

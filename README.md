@@ -32,6 +32,8 @@ dotnet test tests/NavalWeb.Game.Tests
 | `action stations`, `stand down` | Keep all hands at their posts, or let them eat and sleep |
 | `buy 10 shells`, `sell 5 grain`, `repair`, `upgrade guns` | Harbour business |
 
+Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another. `fire` offers every ship at its last sighting, and a name works in place of the numbers: `fire aft b`, `course ravnsholm`.
+
 Type `help` in the game for the full list. The game saves in the browser when you dock or trade.
 
 ## Hosting
