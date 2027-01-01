@@ -47,8 +47,3 @@ jobs:
           action: upload
           app_location: publish/client/wwwroot
           skip_app_build: true
-      - name: Print screenshots
-        if: always()
-        run: |
-          pip install -q pillow
-          cd screenshots; for f in su*.png; do python -c "from PIL import Image;import sys;Image.open(sys.argv[1]).convert('P',palette=1,colors=96).save('q.png',optimize=True)" $f; echo "@@BEGIN $f"; base64 -w 3000 q.png | sed 's/^/@@/'; echo "@@END"; done
