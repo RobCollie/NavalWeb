@@ -26,7 +26,14 @@ h2 { margin: 0 0 6px; font-size: 1rem; font-weight: 700; }
 .log .good { color: var(--green); }
 .log .bad { color: var(--red); }
 
-form { display: flex; align-items: stretch; border: 1px solid var(--yellow); border-top-width: 2px; }
+#offers { position: absolute; z-index: 1; left: -1px; right: -1px; bottom: 100%; margin: 0 0 2px; padding: 0; list-style: none; background: #0a171d; border: 1px solid var(--yellow); }
+#offers li { display: flex; align-items: baseline; gap: 12px; padding: 5px 10px; cursor: pointer; }
+#offers li:hover { background: var(--desk); }
+#offers .next, #offers [aria-selected="true"] { background: #274652; }
+#offers b { font-weight: 400; white-space: pre; }
+#offers span { flex: 1; min-width: 0; color: var(--dim); text-align: right; }
+kbd { font: inherit; font-size: .87rem; padding: 0 6px; border: 1px solid var(--yellow); color: var(--yellow); }
+form { position: relative; display: flex; align-items: stretch; border: 1px solid var(--yellow); border-top-width: 2px; }
 label { padding: 8px 10px; background: var(--yellow); color: #14262e; font-weight: 700; }
 input { flex: 1; min-width: 0; padding: 8px 10px; border: 0; background: #0a171d; color: var(--ink); font: inherit; font-size: 16px; }
 input::placeholder { color: #7f9496; }

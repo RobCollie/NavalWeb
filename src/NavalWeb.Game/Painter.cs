@@ -88,6 +88,14 @@ public sealed class Painter
                 Surface.Rect(ex - 5, ey + 8, (int)Math.Ceiling(11 * e.Hp / e.Type.Hp), 2, Red);
             }
         }
+        // A dotted ring marks where a lost contact was last seen.
+        foreach (var e in s.Sightings.Where(e => !s.CanSee(e)))
+        {
+            int ex = Sx(e.SeenX), ey = Sy(e.SeenY);
+            if (ey < 12 || ey > MapHeight - 6) continue;
+            Surface.Ring(ex, ey, 5, Yellow, 14, MapHeight);
+            Surface.Label(ex, ey - 2, e.Tag.ToString(), Yellow, Ink);
+        }
         Vessel(ship.X, ship.Y, ship.Heading, ship.Speed, 10, SteelLight, White);
         if (ship.Anchored) Surface.Label(sx, Math.Min(sy + 9, MapHeight - 7), "ANCHOR", Paper, Ink);
 

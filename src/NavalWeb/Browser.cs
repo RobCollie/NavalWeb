@@ -21,6 +21,9 @@ internal static partial class Browser
     [JSImport("focusOrder", "browser")]
     internal static partial void FocusOrder();
 
+    [JSImport("guardKeys", "browser")]
+    internal static partial void GuardKeys();
+
     [JSImport("followLog", "browser")]
     internal static partial void FollowLog();
 }

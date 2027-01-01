@@ -17,6 +17,7 @@ public sealed partial class Session
         ("clear plot", "Forget the plotted course"),
         ("drop anchor / weigh anchor", "Hold position, or get under way"),
         ("fire fore 120 4000", "Fire fore, aft or all guns on a bearing and range"),
+        ("fire B, then Tab", "Fill in the last sighting of contact B"),
         ("solve B", "Ask the bridge for a firing solution on contact B"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
         ("assign Toft Moss", "Swap the posts of two sailors"),
@@ -115,7 +116,11 @@ public sealed partial class Session
         Ship.Y += Nav.Dy(Ship.Heading) * tow;
         FaceOpenWater();
         // Enemies that wandered close while we were moored give the harbour mouth some room.
-        foreach (var e in Enemies.Where(e => Nav.Dist(e.X, e.Y, Ship.X, Ship.Y) < 150)) (e.X, e.Y) = World.RandomSea(_rng);
+        foreach (var e in Enemies.Where(e => Nav.Dist(e.X, e.Y, Ship.X, Ship.Y) < 150))
+        {
+            (e.X, e.Y) = World.RandomSea(_rng);
+            e.SeenAt = double.NegativeInfinity;
+        }
         Ship.OrderedSpeed = 6;
         _warnedFood = _warnedFuel = false;
         Say($"Cast off from {from}. Making 6 knots on {Nav.Deg(Ship.Heading)}, towards open water.", Tone.Good);
@@ -251,6 +256,7 @@ public sealed partial class Session
         var target = Contacts.FirstOrDefault(e => tag == "" || char.ToLowerInvariant(e.Tag).ToString() == tag || e.Name.ToLowerInvariant() == tag);
         if (target == null) { Say("No such contact in sight.", Tone.Bad); return; }
         var (bearing, range) = Solution(target);
+        target.Solved = (bearing, range, SeaTime);
         Say($"Solution on {target.Title}: fire {Nav.Deg(bearing)} {Nav.Metres(range)}. Good for a moment only.", Tone.Good);
     }
 

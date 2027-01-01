@@ -25,9 +25,29 @@
                     }
                 </div>
                 <form @onsubmit="Submit">
+                    @if (_offers.Count > 0)
+                    {
+                        <ul id="offers" role="listbox" aria-label="Suggested orders">
+                            @for (int i = 0; i < _offers.Count; i++)
+                            {
+                                var (offer, index) = (_offers[i], i);
+                                <li id="offer-@index" role="option" aria-selected="@(index == _pick ? "true" : "false")"
+                                    class="@(index == Math.Max(_pick, 0) ? "next" : "")"
+                                    @onmousedown:preventDefault @onmousedown="() => Accept(offer)">
+                                    <b>@offer.Text</b><span>@offer.Note</span>
+                                    @if (index == Math.Max(_pick, 0))
+                                    {
+                                        <kbd>Tab</kbd>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
                     <label for="order">Order</label>
                     <input id="order" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120"
-                           placeholder="@Hint" @bind="_text" @bind:event="oninput" @onkeydown="Recall" />
+                           placeholder="@Hint" @bind="_text" @bind:event="oninput" @bind:after="Offer" @onkeydown="Key" @onblur="CloseOffers"
+                           role="combobox" aria-autocomplete="list" aria-controls="offers" aria-expanded="@(_offers.Count > 0 ? "true" : "false")"
+                           aria-activedescendant="@(_pick >= 0 ? $"offer-{_pick}" : null)" />
                     <button type="submit">Send</button>
                 </form>
                 <div class="quick" aria-label="Common orders">
@@ -52,7 +72,7 @@
                 <ul class="crew">
                     @foreach (var h in g.Crew.Hands)
                     {
-                        <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@RoleOf(h, g)</span><em>@DutyOf(h)</em></li>
+                        <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@g.Post(h)</span><em>@DutyOf(h)</em></li>
                     }
                 </ul>
             </section>
@@ -130,7 +150,8 @@
     private readonly List<string> _sent = [];
     private Session? _game;
     private string _text = "";
-    private int _recall, _logged;
+    private int _recall, _logged, _pick = -1;
+    private List<Suggestion> _offers = [];
 
     private string Scene => _game?.DockedAt is { } p
         ? $"The ship in cross-section, moored at {p.Name}" : "Sea chart above the ship in cross-section";
@@ -150,6 +171,7 @@
         _game = Session.Load(Browser.Saved()) ?? NewSession();
         StateHasChanged();
         await Task.Yield();
+        Browser.GuardKeys();
         Browser.FocusOrder();
         await Run();
     }
@@ -194,8 +216,15 @@
 
     private void Submit()
     {
+        // Enter on a chosen suggestion sends it, or fills it in if it needs more words.
+        if (_pick >= 0)
+        {
+            if (!_offers[_pick].Complete) { Accept(_offers[_pick]); return; }
+            _text = _offers[_pick].Text;
+        }
         string order = _text.Trim();
         _text = "";
+        CloseOffers();
         if (order.Length == 0) return;
         _sent.Add(order);
         _recall = _sent.Count;
@@ -218,6 +247,33 @@
         }
         Refresh();
         Browser.FocusOrder();
+    }
+
+    private void Offer()
+    {
+        _pick = -1;
+        _offers = _game?.Suggest(_text) ?? [];
+    }
+
+    private void CloseOffers()
+    {
+        _pick = -1;
+        _offers = [];
+    }
+
+    private void Accept(Suggestion offer)
+    {
+        _text = offer.Text;
+        Offer();
+    }
+
+    private void Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseOffers();
+        else if (_offers.Count == 0) Recall(e);
+        else if (e.Key == "Tab" && !e.ShiftKey) Accept(_offers[Math.Max(_pick, 0)]);
+        else if (e.Key == "ArrowDown") _pick = (_pick + 1) % _offers.Count;
+        else if (e.Key == "ArrowUp") _pick = _pick <= 0 ? _offers.Count - 1 : _pick - 1;
     }
 
     private void Recall(KeyboardEventArgs e)
@@ -247,16 +303,6 @@
         ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, Ship.MaxFood),
         ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
     ];
-
-    private static string RoleOf(Sailor h, Session g)
-    {
-        string where = h.Gun == null ? "" : h.Gun == g.Ship.Fore ? "fore " : "aft ";
-        return h.Role switch
-        {
-            Role.Captain => "captain", Role.Engineer => "engineer", Role.Cook => "cook",
-            Role.Loader => where + "loader", Role.ShellHand => where + "shells", _ => where + "powder",
-        };
-    }
 
     private static string DutyOf(Sailor h) => h.Duty switch
     {
