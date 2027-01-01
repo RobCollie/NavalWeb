@@ -1,0 +1,271 @@
+@implements IDisposable
+@using System.Diagnostics
+
+<main>
+    <div class="glass">
+        <canvas id="view" width="@Painter.Width" height="@Painter.Height" role="img" aria-label="@Scene"></canvas>
+        @if (_game is { } shown && (shown.Paused || shown.Slowed))
+        {
+            <p class="clock">@(shown.Paused ? "Clock stopped" : "Time slowed while you write")</p>
+        }
+    </div>
+
+    @if (_game is not { } g)
+    {
+        <p class="wait">Raising steam…</p>
+    }
+    else
+    {
+        <div class="desk">
+            <section class="orders" aria-label="Orders">
+                <div id="log" class="log" role="log" tabindex="0">
+                    @foreach (var line in g.Log)
+                    {
+                        <p class="@line.Tone.ToString().ToLowerInvariant()">@line.Text</p>
+                    }
+                </div>
+                <form @onsubmit="Submit">
+                    <label for="order">Order</label>
+                    <input id="order" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120"
+                           placeholder="@Hint" @bind="_text" @bind:event="oninput" @onkeydown="Recall" />
+                    <button type="submit">Send</button>
+                </form>
+                <div class="quick" aria-label="Common orders">
+                    @foreach (var order in Quick(g))
+                    {
+                        <button type="button" @onclick="() => Give(order)">@order</button>
+                    }
+                </div>
+            </section>
+
+            <section class="state" aria-label="Ship">
+                <h2>Ship</h2>
+                <dl class="gauges">
+                    @foreach (var (name, value, max) in Gauges(g.Ship))
+                    {
+                        <dt>@name</dt>
+                        <dd><meter min="0" max="@max" low="@(max / 4)" value="@((int)value)"></meter><span>@((int)Math.Ceiling(value))</span></dd>
+                    }
+                </dl>
+                <p class="purse"><b>@g.Ship.Money</b> crowns</p>
+                <h2>Crew</h2>
+                <ul class="crew">
+                    @foreach (var h in g.Crew.Hands)
+                    {
+                        <li class="@(h.Fit ? "" : "hurt")"><b>@h.Name</b><span>@RoleOf(h, g)</span><em>@DutyOf(h)</em></li>
+                    }
+                </ul>
+            </section>
+
+            <section class="paper" aria-label="@(g.DockedAt == null ? "Chart table" : "Market")">
+                @if (g.DockedAt is { } port)
+                {
+                    <h2>@port.Name market</h2>
+                    <table>
+                        <thead><tr><th>Goods</th><th>Buy</th><th>Sell</th><th>Hold</th></tr></thead>
+                        <tbody>
+                            @for (int i = 0; i < Goods.All.Length; i++)
+                            {
+                                <tr><td>@Goods.All[i].Name</td><td>@g.Price(i)</td><td>@g.SellPrice(i)</td><td>@g.Ship.Cargo[i]</td></tr>
+                            }
+                            @foreach (var (name, price) in Session.Stores)
+                            {
+                                <tr><td>@name</td><td>@price</td><td></td><td></td></tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p>Hold @g.Ship.CargoCount of @g.Ship.HoldSize. Repairs @g.RepairCost crowns.</p>
+                    <h2>Shipyard</h2>
+                    <table>
+                        <tbody>
+                            @for (int i = 0; i < Ship.UpgradeNames.Length; i++)
+                            {
+                                <tr><td>@Ship.UpgradeNames[i]</td><td>level @g.Ship.Upgrades[i]</td><td>@(g.Ship.Upgrades[i] >= Ship.MaxUpgrade ? "best" : g.Ship.UpgradeCost(i).ToString())</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <h2>Contacts</h2>
+                    @if (!g.Contacts.Any())
+                    {
+                        <p>Nothing in sight.</p>
+                    }
+                    else
+                    {
+                        <table>
+                            <thead><tr><th>Contact</th><th>Bearing</th><th>Range</th><th>Course</th><th>Knots</th></tr></thead>
+                            <tbody>
+                                @foreach (var e in g.Contacts)
+                                {
+                                    <tr><td>@e.Tag @e.Type.Name</td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td><td>@Nav.Deg(e.Heading)</td><td>@e.Speed.ToString("0")</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    <h2>Chart marks</h2>
+                    <table>
+                        <thead><tr><th>Place</th><th>Bearing</th><th>Range</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in g.World.Ports.Where(p => p.Known))
+                            {
+                                <tr><td>@p.Name</td><td>@Bearing(g, p.X, p.Y)</td><td>@Range(g, p.X, p.Y)</td></tr>
+                            }
+                            @foreach (var f in g.World.Forts.Where(f => f.Known && f.Alive))
+                            {
+                                <tr class="foe"><td>@f.Name</td><td>@Bearing(g, f.X, f.Y)</td><td>@Range(g, f.X, f.Y)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+        </div>
+    }
+</main>
+
+@code {
+    private readonly Painter _painter = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<string> _sent = [];
+    private Session? _game;
+    private string _text = "";
+    private int _recall, _logged;
+
+    private string Scene => _game?.DockedAt is { } p
+        ? $"The ship in cross-section, moored at {p.Name}" : "Sea chart above the ship in cross-section";
+
+    private string Hint => _game switch
+    {
+        null => "",
+        { DockedAt: not null } => "leave harbour",
+        { InDanger: true } => "fire fore 120 4000",
+        _ => "plot 045 4000 090 2500",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !OperatingSystem.IsBrowser()) return;
+        await Browser.Load();
+        _game = Session.Load(Browser.Saved()) ?? NewSession();
+        StateHasChanged();
+        await Task.Yield();
+        Browser.FocusOrder();
+        await Run();
+    }
+
+    private static Session NewSession() => new(Random.Shared.Next(1, 1_000_000));
+
+    private async Task Run()
+    {
+        if (!OperatingSystem.IsBrowser()) return;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(33));
+        var watch = Stopwatch.StartNew();
+        double last = 0, panels = 0;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+            {
+                double now = watch.Elapsed.TotalSeconds, dt = now - last;
+                last = now;
+                var g = _game!;
+                g.Typing = _text.Length > 0;
+                g.Update(dt);
+                _painter.Draw(g);
+                Browser.Present(_painter.Surface.Pixels, Painter.Width, Painter.Height);
+                panels += dt;
+                if (panels < 0.25) continue;
+                panels = 0;
+                Refresh();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void Refresh()
+    {
+        if (!OperatingSystem.IsBrowser()) return;
+        StateHasChanged();
+        int count = _game!.Log.Count;
+        if (count == _logged) return;
+        _logged = count;
+        Browser.FollowLog();
+    }
+
+    private void Submit()
+    {
+        string order = _text.Trim();
+        _text = "";
+        if (order.Length == 0) return;
+        _sent.Add(order);
+        _recall = _sent.Count;
+        Give(order);
+    }
+
+    private void Give(string order)
+    {
+        if (_game is not { } g || !OperatingSystem.IsBrowser()) return;
+        g.Order(order);
+        if (g.NewGameRequested)
+        {
+            _game = g = NewSession();
+            g.SaveRequested = true;
+        }
+        if (g.SaveRequested)
+        {
+            g.SaveRequested = false;
+            Browser.Save(g.Save());
+        }
+        Refresh();
+        Browser.FocusOrder();
+    }
+
+    private void Recall(KeyboardEventArgs e)
+    {
+        if (_sent.Count == 0 || e.Key is not ("ArrowUp" or "ArrowDown")) return;
+        _recall = Math.Clamp(_recall + (e.Key == "ArrowUp" ? -1 : 1), 0, _sent.Count);
+        _text = _recall < _sent.Count ? _sent[_recall] : "";
+    }
+
+    private static IEnumerable<string> Quick(Session g)
+    {
+        if (g.Sunk) return ["new game"];
+        if (g.DockedAt != null) return ["leave harbour", "buy max shells", "buy max powder", "buy max fuel", "buy max food", "repair", "help"];
+        var list = new List<string>();
+        if (g.World.Ports.Any(p => Nav.Dist(p.X, p.Y, g.Ship.X, g.Ship.Y) <= Session.DockRange)) list.Add("dock");
+        list.Add(g.Ship.Anchored ? "weigh anchor" : "drop anchor");
+        if (!g.Ship.Anchored) list.Add(g.Ship.OrderedSpeed > 0 ? "stop" : "ahead full");
+        list.Add(g.Crew.ActionStations ? "stand down" : "action stations");
+        if (g.Contacts.FirstOrDefault() is { } near) list.Add($"solve {near.Tag}");
+        list.Add(g.Paused ? "resume" : "pause");
+        list.Add("help");
+        return list;
+    }
+
+    private static IEnumerable<(string, double, int)> Gauges(Ship s) =>
+    [
+        ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, Ship.MaxFood),
+        ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
+    ];
+
+    private static string RoleOf(Sailor h, Session g)
+    {
+        string where = h.Gun == null ? "" : h.Gun == g.Ship.Fore ? "fore " : "aft ";
+        return h.Role switch
+        {
+            Role.Captain => "captain", Role.Engineer => "engineer", Role.Cook => "cook",
+            Role.Loader => where + "loader", Role.ShellHand => where + "shells", _ => where + "powder",
+        };
+    }
+
+    private static string DutyOf(Sailor h) => h.Duty switch
+    {
+        Duty.Eating => "eating", Duty.Sleeping => "asleep", Duty.Sickbay => "wounded", Duty.Repairing => "repairing",
+        _ => h.Fatigue > 0.8 ? "tired" : h.Hunger > 0.8 ? "hungry" : "at post",
+    };
+
+    private static string Bearing(Session g, double x, double y) => Nav.Deg(Nav.Bearing(g.Ship.X, g.Ship.Y, x, y));
+    private static string Range(Session g, double x, double y) => Nav.Metres(Nav.Dist(g.Ship.X, g.Ship.Y, x, y)).ToString();
+
+    public void Dispose() => _stop.Cancel();
+}

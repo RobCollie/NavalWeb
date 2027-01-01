@@ -1,0 +1,26 @@
+using System.Runtime.InteropServices.JavaScript;
+using System.Runtime.Versioning;
+
+namespace NavalWeb;
+
+/// <summary>The few things only the browser can do. Everything else is C#.</summary>
+[SupportedOSPlatform("browser")]
+internal static partial class Browser
+{
+    public static Task Load() => JSHost.ImportAsync("browser", "../browser.js");
+
+    [JSImport("present", "browser")]
+    internal static partial void Present([JSMarshalAs<JSType.MemoryView>] Span<int> pixels, int width, int height);
+
+    [JSImport("save", "browser")]
+    internal static partial void Save(string data);
+
+    [JSImport("load", "browser")]
+    internal static partial string? Saved();
+
+    [JSImport("focusOrder", "browser")]
+    internal static partial void FocusOrder();
+
+    [JSImport("followLog", "browser")]
+    internal static partial void FollowLog();
+}
