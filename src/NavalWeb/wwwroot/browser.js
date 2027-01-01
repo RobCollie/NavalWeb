@@ -5,8 +5,16 @@ export function present(pixels, width, height) {
   const canvas = document.getElementById("view");
   if (!canvas) return;
   if (!context || context.canvas !== canvas) context = canvas.getContext("2d");
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
   const copy = pixels.slice();
   context.putImageData(new ImageData(new Uint8ClampedArray(copy.buffer, copy.byteOffset, copy.byteLength), width, height), 0, 0);
+}
+
+export function windowSize() {
+  return [innerWidth, innerHeight, devicePixelRatio || 1];
 }
 
 // Storage can be blocked. The game still runs, it just won't remember.

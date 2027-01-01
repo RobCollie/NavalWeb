@@ -304,6 +304,47 @@ public class SessionTests
         Assert.Equal(Tone.Bad, g.Log[^1].Tone);
     }
 
+    [Theory]
+    [InlineData(1920, 1080, 1, true)]
+    [InlineData(1440, 900, 2, true)]
+    [InlineData(1280, 720, 1, true)]
+    [InlineData(2560, 1440, 1, true)]
+    [InlineData(3440, 1440, 1, true)]
+    [InlineData(1536, 730, 1.25, true)]
+    [InlineData(390, 844, 3, false)]
+    [InlineData(390, 844, 1, false)]
+    [InlineData(844, 390, 3, false)]
+    [InlineData(800, 1200, 1, false)]
+    public void The_picture_fits_the_window(double width, double height, double density, bool full)
+    {
+        var v = View.Fit(width, height, density);
+        Assert.Equal(full, v.FullPage);
+        Assert.InRange(v.Width, Painter.ShipWidth, World.Width);
+        Assert.InRange(v.Height - v.Footer - Painter.PanelHeight, 100, World.Height);
+        Assert.InRange(v.Width * v.PixelSize, width - 1, width + 2 * v.PixelSize);
+        if (full) Assert.InRange(v.Height * v.PixelSize, height - 0.01, height + v.PixelSize);
+        var painter = new Painter();
+        painter.Resize(v);
+        var g = new Session(7);
+        painter.Draw(g);
+        g.Order("leave harbour");
+        Run(g, 3);
+        painter.Draw(g);
+        Assert.DoesNotContain(0, painter.Surface.Pixels);
+    }
+
+    [Fact]
+    public void Resupply_fills_every_store()
+    {
+        var g = new Session(7);
+        g.Ship.Money = 1000;
+        g.Ship.Fuel = 20;
+        g.Order("resupply");
+        Assert.Equal((60, 60, 100.0, 60.0), (g.Ship.Shells, g.Ship.Powder, g.Ship.Fuel, g.Ship.Food));
+        g.Order("resupply");
+        Assert.Contains("full", Last(g));
+    }
+
     [Fact]
     public void A_long_voyage_paints_without_errors()
     {

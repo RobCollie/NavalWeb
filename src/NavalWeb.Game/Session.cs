@@ -412,7 +412,7 @@ public sealed partial class Session
                 ShipsSunk++;
                 Ship.Money += e.Type.Bounty;
                 Effects.Add(new Effect { X = e.X, Y = e.Y, Life = 2.5, Fire = true });
-                Say($"{e.Title} is going down. Prize money: {e.Type.Bounty} crowns.", Tone.Good);
+                Say($"The {e.Title} is going down. Prize money: {e.Type.Bounty} crowns.", Tone.Good);
             }
             return true;
         }

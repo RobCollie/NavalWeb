@@ -17,6 +17,7 @@ dotnet test tests/NavalWeb.Game.Tests
 | --- | --- |
 | `src/NavalWeb.Game` | The whole game as a plain C# library: world, ship, crew, orders and pixel drawing |
 | `src/NavalWeb` | The Blazor page that shows it. `browser.js` copies pixels to the canvas and stores the save |
+| `tests/smoke` | Plays the published site in Chrome |
 | `tests/NavalWeb.Game.Tests` | Tests for the game library |
 
 ## Orders
