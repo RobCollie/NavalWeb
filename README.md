@@ -36,4 +36,4 @@ Type `help` in the game for the full list. The game saves in the browser when yo
 
 ## Hosting
 
-`dotnet publish src/NavalWeb -c Release -o publish` puts the static site in `publish/wwwroot`. For Azure Static Web Apps, use `src/NavalWeb` as the app location and `wwwroot` as the output location.
+The site runs on Azure Static Web Apps. Every push to `main` is built, tested and played in Chrome, then deployed by `.github/workflows/ci.yml`. The deploy step needs the repository secret `AZURE_STATIC_WEB_APPS_API_TOKEN`.
