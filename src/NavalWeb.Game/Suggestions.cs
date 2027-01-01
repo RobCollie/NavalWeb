@@ -50,7 +50,7 @@ public sealed partial class Session
 
     private string Ago(double at) => SeaTime - at < 1 ? "" : $" {SeaTime - at:0} s ago";
 
-    private IEnumerable<Suggestion> Shots(string gun) => Targets().Select(t => new Suggestion($"fire {gun} {t.Bearing} {t.Range}",
+    private IEnumerable<Suggestion> FireOrders(string gun) => Targets().Select(t => new Suggestion($"fire {gun} {t.Bearing} {t.Range}",
         t.Range > Nav.Metres(Ship.GunRange) ? t.Note + ", out of reach" : t.Note));
 
     /// <summary>Lets a name stand in for the numbers: "fire aft b" or "course ravn".</summary>
@@ -88,7 +88,7 @@ public sealed partial class Session
     private IEnumerable<Suggestion> SeaOrders()
     {
         foreach (string gun in new[] { "all", "fore", "aft" })
-            foreach (var shot in Shots(gun)) yield return shot;
+            foreach (var shot in FireOrders(gun)) yield return shot;
         if (!Targets().Any()) yield return new("fire ", "Gun, bearing and metres");
         foreach (var e in Contacts) yield return new($"solve {char.ToLowerInvariant(e.Tag)}", $"Firing solution on {e.Title}");
 
