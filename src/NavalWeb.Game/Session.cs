@@ -73,7 +73,7 @@ public sealed partial class Session
     private readonly Random _rng;
     private double _accumulator, _spawnTimer;
     private int _enemySerial;
-    private bool _warnedFuel, _warnedFood;
+    private bool _warnedFuel, _warnedFood, _warnedLand;
 
     public World World { get; }
     public Ship Ship { get; } = new();
@@ -108,7 +108,7 @@ public sealed partial class Session
         Moor(Home);
         foreach (var gun in Ship.Guns) { gun.Loaded = true; gun.ShellsUp = 1; gun.PowderUp = 1; }
         for (int i = 0; i < EnemyCount; i++) Spawn();
-        Say($"Alongside at {Home.Name}. The crew of ten is aboard.", Tone.Good);
+        Say($"Bearing 045. Alongside at {Home.Name}. The crew of ten is aboard.", Tone.Good);
         Say("Type \"leave harbour\" to put to sea, or \"help\" for the order book.");
     }
 
@@ -230,7 +230,9 @@ public sealed partial class Session
         double best = -1, course = Ship.Heading;
         for (int b = 0; b < 360; b += 15)
         {
-            double clear = World.ClearWater(Ship.X, Ship.Y, b, 120);
+            // Look down a narrow cone, so a course that only just misses a headland loses.
+            double clear = Math.Min(World.ClearWater(Ship.X, Ship.Y, b, 120),
+                Math.Min(World.ClearWater(Ship.X, Ship.Y, b - 12, 120), World.ClearWater(Ship.X, Ship.Y, b + 12, 120)));
             if (clear > best) { best = clear; course = b; }
         }
         Ship.Heading = Ship.OrderedCourse = course;
@@ -238,11 +240,15 @@ public sealed partial class Session
 
     private void Lookout()
     {
+        WatchForLand();
         foreach (var e in Enemies)
         {
             bool visible = CanSee(e);
             if (visible && !e.Sighted)
+            {
+                TimeScale = 1;
                 Say($"Contact {e.Tag}: {e.Title}, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, e.X, e.Y))}, range {Nav.Metres(Nav.Dist(Ship.X, Ship.Y, e.X, e.Y))} m.", Tone.Bad);
+            }
             else if (!visible && e.Sighted) Say($"Lost sight of {e.Title}.");
             e.Sighted = visible;
         }
@@ -256,6 +262,20 @@ public sealed partial class Session
             p.Known = true;
             Say($"Found the port of {p.Name}, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, p.X, p.Y))}.", Tone.Good);
         }
+    }
+
+    private void WatchForLand()
+    {
+        const double warning = 34;
+        double steering = Math.Abs(Nav.Turn(Ship.Heading, Ship.OrderedCourse)) > 5 ? Ship.OrderedCourse : Ship.Heading;
+        double reach = Ship.Plot.Count > 0 ? Math.Min(warning, Nav.Dist(Ship.X, Ship.Y, Ship.Plot[0].X, Ship.Plot[0].Y)) : warning;
+        double clear = World.ClearWater(Ship.X, Ship.Y, steering, reach);
+        if (clear >= reach) { _warnedLand = false; return; }
+        if (_warnedLand || Ship.Speed < 1) return;
+        _warnedLand = true;
+        TimeScale = 1;
+        bool land = World.IsLand(Ship.X + Nav.Dx(steering) * clear, Ship.Y + Nav.Dy(steering) * clear);
+        Say($"{(land ? "Land" : "Edge of the chart")} ahead, {Nav.Metres(clear)} m! Change course or stop.", Tone.Bad);
     }
 
     // ---- Opponents ----

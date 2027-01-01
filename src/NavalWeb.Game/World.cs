@@ -68,7 +68,7 @@ public sealed class World
     public const int Width = 960, Height = 640, Cell = 2;
     public const int Cols = Width / Cell, Rows = Height / Cell;
     public const int FogCell = 8, FogCols = Width / FogCell, FogRows = Height / FogCell;
-    private const double Sea = 0.53;
+    private const double Sea = 0.56;
 
     private static readonly string[] PortNames = ["Ravnsholm", "Skarvik", "Tornby", "Ekeroy", "Lundhavn", "Grimsted"];
     private static readonly string[] FortNames = ["Fort Hauk", "Fort Jern", "Fort Ulv", "Fort Storm", "Fort Brand"];
@@ -118,7 +118,7 @@ public sealed class World
     /// <summary>Distance that can be sailed along a bearing before land, up to max.</summary>
     public double ClearWater(double x, double y, double bearing, double max)
     {
-        for (double d = 2; d < max; d += 2)
+        for (double d = 0.5; d < max; d += 0.5)
         {
             double px = x + Nav.Dx(bearing) * d, py = y + Nav.Dy(bearing) * d;
             if (!InBounds(px, py) || IsLand(px, py)) return d;

@@ -1,0 +1,80 @@
+"""Plays the published site in Chrome. Usage: play.py <site folder> <screenshot folder>"""
+import pathlib, re, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+
+site, shots = sys.argv[1], pathlib.Path(sys.argv[2])
+shots.mkdir(parents=True, exist_ok=True)
+server = subprocess.Popen([sys.executable, "-m", "http.server", "8123", "--bind", "127.0.0.1", "-d", site], stderr=subprocess.DEVNULL)
+time.sleep(1)
+errors = []
+COUNT = """async () => { const p = CanvasRenderingContext2D.prototype, f = p.putImageData; let n = 0;
+  p.putImageData = function (...a) { n++; return f.apply(this, a); };
+  await new Promise(r => setTimeout(r, 3000)); p.putImageData = f; return n / 3; }"""
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1440, "height": 960})
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        started = time.time()
+        page.goto("http://127.0.0.1:8123/")
+        page.wait_for_selector("#order", timeout=60000)
+        print(f"ready in {time.time() - started:.1f} s")
+
+        def order(text):
+            page.fill("#order", text)
+            page.press("#order", "Enter")
+
+        def log():
+            return page.locator("#log p").all_inner_texts()
+
+        def shot(name):
+            page.screenshot(path=shots / f"{name}.png")
+
+        time.sleep(2)
+        shot("harbour")
+        print("frames per second in harbour", page.evaluate(COUNT))
+        order("buy 5 grain")
+        order("leave harbour")
+        time.sleep(6)
+        shot("leaving")
+        order("ahead full")
+        order("time 4")
+        course = 60
+        for _ in range(60):
+            if page.locator(".paper", has_text="Nothing in sight").count() == 0:
+                break
+            if any(word in log()[-1] for word in ("stopped", " ahead, ", "Aground")):
+                course = (course + 70) % 360
+                order(f"course {course:03}")
+                order("ahead full")
+                order("time 4")
+            time.sleep(1)
+        print("frames per second at sea", page.evaluate(COUNT))
+        order("time 1")
+        order("action stations")
+        solve = page.locator(".quick button", has_text="solve")
+        if solve.count():
+            solve.first.click()
+            time.sleep(0.4)
+            answer = [re.search(r"fire (\d+) (\d+)", line) for line in log() if "Solution" in line]
+            if answer:
+                order(f"fire all {answer[-1][1]} {answer[-1][2]}")
+                time.sleep(0.6)
+        shot("sea")
+        page.set_viewport_size({"width": 390, "height": 844})
+        time.sleep(0.5)
+        page.screenshot(path=shots / "phone.png", full_page=True)
+        print("phone page width", page.evaluate("document.documentElement.scrollWidth"))
+        lines = log()
+        print("\n".join(lines))
+        page.reload()
+        page.wait_for_selector("#order", timeout=60000)
+        time.sleep(1)
+        assert any("Welcome back" in line for line in log()), "the save did not load"
+        assert any("Cast off" in line for line in lines), "never left harbour"
+        assert not errors, errors
+        browser.close()
+finally:
+    server.kill()
+    print("errors:", errors)

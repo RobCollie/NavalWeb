@@ -23,6 +23,9 @@ export function focusOrder() {
 }
 
 export function followLog() {
-  const log = document.getElementById("log");
-  if (log) log.scrollTop = log.scrollHeight;
+  // Wait for Blazor to put the new lines on the page.
+  requestAnimationFrame(() => {
+    const log = document.getElementById("log");
+    if (log) log.scrollTop = log.scrollHeight;
+  });
 }

@@ -267,6 +267,10 @@ public sealed class Painter
         Surface.Rect(12, 12, sign, 22, Ink);
         Surface.Frame(13, 13, sign - 2, 20, Brass);
         BigText(20, 18, name, Paper);
+        const string title = "BEARING 045";
+        int tx = Width - Surface.TextWidth(title) * 2 - 14;
+        BigText(tx + 1, 19, title, Ink);
+        BigText(tx, 18, title, Yellow);
     }
 
     private void BigText(int x, int y, string text, int color)
@@ -323,7 +327,9 @@ public sealed class Painter
     // ---- The ship in section ----
 
     private int _bob;
-    private int Py(double y) => MapHeight + (int)Math.Floor(y) + _bob;
+    /// <summary>How far the ship sits below the top of the panel, leaving room for the mast.</summary>
+    private const int Draught = 13;
+    private int Py(double y) => MapHeight + Draught + (int)Math.Floor(y) + _bob;
 
     private void ShipPanel(Session s)
     {
@@ -332,14 +338,14 @@ public sealed class Painter
         _bob = s.Sunk ? 30 : sea && !s.Paused ? (int)Math.Round(Math.Sin(s.Clock * 1.3) * (0.6 + ship.Speed / 18)) : 0;
         Surface.Rect(0, MapHeight, Width, PanelHeight, sea ? C(0x8FB2B8) : C(0x6E675C));
         if (sea)
-            for (int y = 0; y < 60; y += 2) Surface.Rect(0, MapHeight + y, Width, 1, C(0x9DBDBF));
+            for (int y = 0; y < 72; y += 2) Surface.Rect(0, MapHeight + y, Width, 1, C(0x9DBDBF));
         else
-            for (int y = 2; y < 60; y += 8)
+            for (int y = 2; y < 84; y += 8)
             {
                 Surface.Rect(0, MapHeight + y, Width, 1, C(0x585247));
                 for (int x = y / 8 % 2 * 12; x < Width; x += 24) Surface.Rect(x, MapHeight + y, 1, 8, C(0x585247));
             }
-        int waterline = MapHeight + 76;
+        int waterline = MapHeight + Draught + 76;
         Surface.Rect(0, waterline, Width, Height - waterline, Mid);
 
         Hull();
@@ -408,7 +414,7 @@ public sealed class Painter
         for (int i = 0; i < (steaming ? 7 : 2); i++)
         {
             double t = (s.Clock * 0.7 + i * 0.37) % 2.6;
-            if (t * 9 < 6) Surface.Disc(99 - t * (steaming ? 15 : 4), MapHeight + 4 - t * 2 + _bob, 1.5 + t * 1.6, t < 1 ? C(0x707A7E) : C(0xA9B4B4));
+            if (t * 9 < 6) Surface.Disc(99 - t * (steaming ? 15 : 4), Py(4) - t * 2, 1.5 + t * 1.6, t < 1 ? C(0x707A7E) : C(0xA9B4B4));
         }
         // Bridge tower. The wheelhouse is open to view.
         Surface.Rect(224, Py(26), 43, 16, Ink);
@@ -424,14 +430,14 @@ public sealed class Painter
         Surface.Rect(226, Py(19), 9, 7, C(0x6B4528));
         Surface.Rect(227, Py(18), 7, 1, Paper);
         // Mast and ensign.
-        Surface.Rect(233, Py(0) - 24, 1, 29, Ink);
-        Surface.Rect(229, Py(0) - 16, 9, 1, Ink);
+        Surface.Rect(233, Py(0) - 11, 1, 16, Ink);
+        Surface.Rect(229, Py(0) - 2, 9, 1, Ink);
         if (s.DockedAt != null || !s.Sunk)
             for (int i = 0; i < 12; i++)
             {
                 int wave = (int)Math.Round(Math.Sin(i * 0.8 - s.Clock * 5));
-                Surface.Rect(232 - i, Py(0) - 24 + wave, 1, 7, i is 4 or 5 ? White : Red);
-                Surface.Set(232 - i, Py(0) - 21 + wave, White);
+                Surface.Rect(232 - i, Py(0) - 11 + wave, 1, 7, i is 4 or 5 ? White : Red);
+                Surface.Set(232 - i, Py(0) - 8 + wave, White);
             }
     }
 

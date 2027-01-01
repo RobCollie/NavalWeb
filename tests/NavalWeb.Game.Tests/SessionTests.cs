@@ -50,6 +50,18 @@ public class SessionTests
     }
 
     [Fact]
+    public void Casting_off_never_runs_the_ship_aground()
+    {
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var g = AtSea(seed);
+            Run(g, 12);
+            Assert.DoesNotContain(g.Log, l => l.Text.StartsWith("Aground") || l.Text.StartsWith("Shoal"));
+            Assert.True(g.Ship.Speed > 4, $"seed {seed} is stuck");
+        }
+    }
+
+    [Fact]
     public void A_plot_is_followed_to_its_end()
     {
         var g = AtSea();
@@ -76,6 +88,25 @@ public class SessionTests
         g.Order("raise the anchor");
         g.Order("speed 10");
         Assert.Equal(10, g.Ship.OrderedSpeed);
+    }
+
+    [Fact]
+    public void The_lookout_warns_before_the_ship_runs_aground()
+    {
+        var g = AtSea();
+        Run(g, 8);
+        double toLand = Enumerable.Range(0, 72).Select(i => i * 5.0)
+            .First(b =>
+            {
+                double d = g.World.ClearWater(g.Ship.X, g.Ship.Y, b, 300);
+                return d > 20 && g.World.IsLand(g.Ship.X + Nav.Dx(b) * d, g.Ship.Y + Nav.Dy(b) * d);
+            });
+        g.Ship.Heading = g.Ship.OrderedCourse = toLand;
+        g.Order("ahead full");
+        for (int i = 0; i < 2400 && !g.Log.Any(l => l.Text.StartsWith("Aground")); i++) Run(g, 0.05);
+        int aground = g.Log.FindIndex(l => l.Text.StartsWith("Aground"));
+        int warned = g.Log.FindIndex(l => l.Text.StartsWith("Land ahead"));
+        Assert.InRange(warned, 0, aground - 1);
     }
 
     [Fact]

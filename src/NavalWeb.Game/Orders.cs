@@ -109,6 +109,11 @@ public sealed partial class Session
         string from = DockedAt!.Name;
         DockedAt = null;
         FaceOpenWater();
+        // A tug takes the ship clear of the harbour wall.
+        double tow = Math.Min(10, World.ClearWater(Ship.X, Ship.Y, Ship.Heading, 20) / 2);
+        Ship.X += Nav.Dx(Ship.Heading) * tow;
+        Ship.Y += Nav.Dy(Ship.Heading) * tow;
+        FaceOpenWater();
         // Enemies that wandered close while we were moored give the harbour mouth some room.
         foreach (var e in Enemies.Where(e => Nav.Dist(e.X, e.Y, Ship.X, Ship.Y) < 150)) (e.X, e.Y) = World.RandomSea(_rng);
         Ship.OrderedSpeed = 6;

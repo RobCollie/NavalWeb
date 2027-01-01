@@ -1,4 +1,4 @@
-# NavalWeb
+# Bearing 045
 
 A pixel game in the browser. You command a small battleship by typing orders. Ten sailors carry the shells, stoke the engines, eat and sleep while you hunt ships, shell forts, trade between ports and chart an unknown sea.
 
