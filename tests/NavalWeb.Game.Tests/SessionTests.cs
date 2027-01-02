@@ -449,6 +449,24 @@ public class SessionTests
     }
 
     [Fact]
+    public void Docking_stands_the_crew_down_and_lets_them_rest()
+    {
+        var g = AtSea();
+        g.Order("action stations");
+        foreach (var h in g.Crew.Hands) h.Fatigue = h.Hunger = 0.9;
+        g.Order("dock");
+        Assert.NotNull(g.DockedAt);
+        Assert.False(g.Crew.ActionStations);
+        Assert.Contains("stood down", Last(g));
+        double food = g.Ship.Food;
+        Run(g, 600);
+        Assert.Equal(food, g.Ship.Food);
+        Assert.All(g.Crew.Hands, h => Assert.Equal((0.0, 0.0), (h.Fatigue, h.Hunger)));
+        g.Order("action stations");
+        Assert.False(g.Crew.ActionStations);
+    }
+
+    [Fact]
     public void Compartments_lengthen_the_ship_and_survive_a_save()
     {
         var g = new Session(7);

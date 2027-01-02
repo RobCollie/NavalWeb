@@ -70,13 +70,15 @@ public sealed class Crew
         }
     }
 
-    public void Update(double dt)
+    /// <summary>In harbour nobody tires, and meals are had ashore.</summary>
+    public void Update(double dt, bool inHarbour = false)
     {
+        double wear = inHarbour ? 0 : dt;
         foreach (var h in Hands)
         {
             h.Moving = false;
-            if (h.Duty != Duty.Sleeping && h.Duty != Duty.Sickbay) h.Fatigue = Math.Min(1, h.Fatigue + dt / 420);
-            h.Hunger = Math.Min(1, h.Hunger + dt / 300);
+            if (h.Duty != Duty.Sleeping && h.Duty != Duty.Sickbay) h.Fatigue = Math.Min(1, h.Fatigue + wear / 420);
+            h.Hunger = Math.Min(1, h.Hunger + wear / 300);
             ChooseDuty(h);
             switch (h.Duty)
             {

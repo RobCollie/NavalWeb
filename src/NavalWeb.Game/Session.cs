@@ -159,7 +159,7 @@ public sealed partial class Session
 
     private void Tick(double dt)
     {
-        Crew.Update(dt);
+        Crew.Update(dt, DockedAt != null);
         foreach (var s in Ship.Sections) s.Flash = Math.Max(0, s.Flash - dt);
         if (DockedAt != null) return;
 
