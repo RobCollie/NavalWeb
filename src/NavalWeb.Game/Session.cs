@@ -63,9 +63,9 @@ public sealed partial class Session
 
     private static readonly EnemyClass[] Classes =
     [
-        new("gunboat", 30, 9, 72, 2, 3, 7, 120, 7),
-        new("destroyer", 60, 13, 96, 3, 3.5, 6.5, 260, 9),
-        new("cruiser", 130, 10, 116, 4, 4.5, 9, 600, 12),
+        new("gunboat", 30, 9, 72, 2, 3, 13, 120, 7),
+        new("destroyer", 60, 13, 96, 3, 3.5, 12, 260, 9),
+        new("cruiser", 130, 10, 116, 4, 4.5, 16, 600, 12),
     ];
     private static readonly string[] EnemyNames =
         ["Adder", "Brute", "Cinder", "Dagger", "Ember", "Falcon", "Gorgon", "Harrier", "Iron Duke", "Jackal", "Kestrel", "Lancer", "Marauder", "Nemesis", "Orca", "Python"];
@@ -374,7 +374,7 @@ public sealed partial class Session
         if (range > 100) return;
         f.Reload -= dt;
         if (f.Reload > 0) return;
-        f.Reload = 6 + _rng.NextDouble() * 2;
+        f.Reload = 12 + _rng.NextDouble() * 3;
         EnemyFire(f.X, f.Y, 3, 3);
     }
 
