@@ -69,7 +69,11 @@ public sealed partial class Session
             case "fire" or "shoot" or "target" or "engage": Fire(args); break;
             case "fore" or "aft" or "all": Fire([head, .. args.Where(a => a != "fire")]); break;
             case "hold" or "cease": HoldFire(args); break;
-            case "action" or "battle": Crew.ActionStations = true; Say("All hands to action stations.", Tone.Good); break;
+            case "action" or "battle":
+                if (!AtSea()) break;
+                Crew.ActionStations = true;
+                Say("All hands to action stations.", Tone.Good);
+                break;
             case "stand" or "relax": Crew.ActionStations = false; Say("Standing down. Meals and sleep may resume."); break;
             case "assign" or "swap": Assign(args); break;
             case "report" or "status" or "contacts": Report(); break;
@@ -240,12 +244,13 @@ public sealed partial class Session
             Say(port.Known ? $"{port.Name} is {Nav.Metres(d)} m away, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, port.X, port.Y))}. Come within 800 m." : "No port within 800 m.", Tone.Bad);
             return;
         }
+        bool closedUp = Crew.ActionStations;
         Moor(port);
         for (int g = 0; g < port.Prices.Length; g++)
             port.Prices[g] = Math.Max(2, (int)Math.Round(port.Prices[g] * (0.92 + _rng.NextDouble() * 0.16)));
         Crew.Rest();
         SaveRequested = true;
-        Say($"Alongside at {port.Name}. The crew is rested and the log is saved.", Tone.Good);
+        Say($"Alongside at {port.Name}. The crew {(closedUp ? "has stood down and " : "")}is rested, and the log is saved.", Tone.Good);
     }
 
     public static readonly (string Name, int Price)[] Stores = [("shells", 4), ("powder", 3), ("fuel", 1), ("food", 2)];
