@@ -186,57 +186,129 @@ public class SessionTests
     }
 
     [Fact]
-    public void Firing_empties_the_gun_and_the_crew_reload_it()
+    public void A_gun_keeps_firing_at_its_target_while_the_crew_reload()
     {
-        var g = AtSea();
+        var (g, e) = WithContact();
         g.Order("drop anchor");
         g.Order("action stations");
-        g.Order($"fire fore bearing {Nav.Deg(g.Ship.Heading)} range 4000m");
-        Assert.False(g.Ship.Fore.Loaded);
-        Assert.Single(g.Shots);
-        Run(g, 20);
-        Assert.True(g.Ship.Fore.Loaded);
-        g.Ship.Shells = 0;
-        for (int i = 0; i < 8; i++) { g.Order($"fire fore {Nav.Deg(g.Ship.Heading)} 4000"); Run(g, 20); }
-        Assert.False(g.Ship.Fore.Loaded);
-    }
-
-    [Fact]
-    public void Guns_respect_range_and_arc()
-    {
-        var g = AtSea();
-        g.Order($"fire fore {Nav.Deg(g.Ship.Heading + 180)} 3000");
-        Assert.Contains("cannot bear", Last(g));
-        g.Order("fire all 000 9000");
-        Assert.Contains("Out of reach", Last(g));
+        e.Hp = 1e6;
+        int before = g.Ship.Shells;
+        g.Order($"fire all {e.Tag}");
+        Hold(g, e, 40);
+        Assert.True(before - g.Ship.Shells > 6, $"used {before - g.Ship.Shells} shells");
+        g.Order("hold fire");
+        Hold(g, e, 15);
         Assert.Empty(g.Shots);
+        Assert.All(g.Ship.Guns, gun => Assert.True(gun.Loaded));
+    }
+
+    /// <summary>Keeps the enemy on our beam and both ships afloat.</summary>
+    private static void Hold(Session g, Enemy e, double seconds)
+    {
+        for (double t = 0; t < seconds; t += 0.05)
+        {
+            (e.X, e.Y) = (g.Ship.X + Nav.Dx(g.Ship.Heading + 90) * 50, g.Ship.Y + Nav.Dy(g.Ship.Heading + 90) * 50);
+            g.Ship.Hull = 100;
+            foreach (var s in g.Ship.Sections) s.Hp = 1;
+            foreach (var h in g.Crew.Hands) h.Health = 1;
+            g.Update(0.05);
+        }
+    }
+
+
+    [Fact]
+    public void Turning_away_silences_a_gun_and_warns()
+    {
+        var (g, e) = WithContact();
+        e.Hp = 1e6;
+        g.Ship.Heading = Nav.Norm(Nav.Bearing(g.Ship.X, g.Ship.Y, e.X, e.Y) - 90);
+        g.Order("drop anchor");
+        g.Order($"fire fore {e.Tag}");
+        Assert.Equal(GunState.Engaging, g.Ship.Fore.State);
+        g.Ship.Heading = Nav.Norm(g.Ship.Heading - 90);
+        g.Update(0.06);
+        Assert.Equal(GunState.CannotBear, g.Ship.Fore.State);
+        var warning = g.Log.Last(l => l.Text.StartsWith("Fore gun"));
+        Assert.Contains("can no longer bear", warning.Text);
+        Assert.Equal(Tone.Bad, warning.Tone);
+
+        // The course it suggests is right.
+        g.Ship.Heading = double.Parse(System.Text.RegularExpressions.Regex.Match(warning.Text, @"Course (\d+)").Groups[1].Value);
+        g.Update(0.06);
+        Assert.Equal(GunState.Engaging, g.Ship.Fore.State);
+
+        e.X = g.Ship.X + 130;
+        g.Update(0.06);
+        Assert.Equal(GunState.OutOfReach, g.Ship.Fore.State);
+        Assert.Contains(g.Log, l => l.Text.Contains("cannot reach"));
     }
 
     [Fact]
-    public void Firing_solutions_sink_ships()
+    public void Each_gun_can_have_its_own_target()
     {
-        var g = new Session(3);
-        g.Order("leave harbour");
+        var (g, e) = WithContact();
+        var fort = g.World.Forts[0];
+        fort.Known = true;
+        g.Order($"fire fore {e.Name}");
+        g.Order($"fire aft at {fort.Name}");
+        Assert.Equal((e, (Target)fort), (g.Ship.Fore.Target, g.Ship.Aft.Target));
+        new Painter().Draw(g);
+        g.Order("hold fire aft");
+        Assert.Null(g.Ship.Aft.Target);
+        Assert.Equal(e, g.Ship.Fore.Target);
+        g.Order("fire fore 120 4000");
+        Assert.Contains("target now", Last(g));
+        g.Order("fire zeppelin");
+        Assert.Equal(Tone.Bad, g.Log[^1].Tone);
+    }
+
+    [Fact]
+    public void Salvos_scatter_more_at_long_range()
+    {
+        double Spread(double range)
+        {
+            var (g, e) = WithContact();
+            g.Order("drop anchor");
+            var misses = new List<double>();
+            for (int i = 0; i < 60; i++)
+            {
+                e.Hp = 1e6;
+                e.Speed = 0;
+                (e.X, e.Y) = (g.Ship.X + Nav.Dx(g.Ship.Heading + 90) * range, g.Ship.Y + Nav.Dy(g.Ship.Heading + 90) * range);
+                g.Ship.Hull = 100;
+                foreach (var s in g.Ship.Sections) s.Hp = 1;
+                g.Shots.Clear();
+                g.Ship.Fore.Loaded = true;
+                g.Order($"fire fore {e.Tag}");
+                g.Update(0.06);
+                var ours = g.Shots.Where(s => s.Ours).ToList();
+                Assert.Equal(3, ours.Count);
+                misses.AddRange(ours.Select(s => Nav.Dist(s.ToX, s.ToY, e.X, e.Y)));
+            }
+            return misses.Average();
+        }
+        double near = Spread(30), far = Spread(110);
+        Assert.InRange(near, 1, 5);
+        Assert.True(far > near * 1.5, $"near {near:0.0}, far {far:0.0}");
+    }
+
+
+    [Fact]
+    public void Steady_fire_sinks_a_ship_and_frees_the_guns()
+    {
+        var (g, e) = WithContact();
         g.Order("drop anchor");
         g.Order("action stations");
-        var e = g.Enemies[0];
-        g.Enemies.RemoveRange(1, g.Enemies.Count - 1);
-        int shots = 0;
-        while (e.Hp > 0 && shots < 80)
-        {
-            (g.Ship.Hull, g.Ship.Shells, g.Ship.Powder) = (100, 30, 30);
-            foreach (var h in g.Crew.Hands) h.Health = 1;
-            foreach (var s in g.Ship.Sections) s.Hp = 1;
-            double b = Enumerable.Range(0, 24).Select(i => i * 15.0).MaxBy(b => g.World.ClearWater(g.Ship.X, g.Ship.Y, b, 70));
-            (e.X, e.Y) = (g.Ship.X + Nav.Dx(b) * 40, g.Ship.Y + Nav.Dy(b) * 40);
-            var (bearing, range) = g.Solution(e);
-            g.Order($"fire all {bearing.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Split('.')[0]} {Nav.Metres(range)}");
-            shots++;
-            Run(g, 10);
-        }
+        g.Order($"fire all {e.Tag}");
+        int money = g.Ship.Money;
+        for (int i = 0; i < 60 && e.Alive; i++) Hold(g, e, 2);
+        Assert.False(e.Alive);
         Assert.Equal(1, g.ShipsSunk);
-        Assert.True(g.Ship.Money > 250);
+        Assert.True(g.Ship.Money > money);
+        g.Update(0.06);
+        Assert.All(g.Ship.Guns, gun => Assert.Null(gun.Target));
     }
+
 
     private static (Session, Enemy) WithContact()
     {
@@ -250,35 +322,33 @@ public class SessionTests
     }
 
     [Fact]
-    public void Fire_is_completed_with_a_solution()
+    public void Fire_is_completed_with_targets()
     {
         var (g, e) = WithContact();
-        var (bearing, range) = g.Solution(e);
-        string aim = $"{Nav.Deg(bearing)} {Nav.Metres(range)}";
-        Assert.Equal("fire all " + aim, g.Suggest("f")[0].Text);
-        Assert.Equal("fire aft " + aim, g.Suggest("fire af")[0].Text);
-        Assert.Equal("fire fore " + aim, g.Suggest($"fire fore {e.Tag}")[0].Text);
-        Assert.Equal("fire all " + aim, g.Suggest($"fire {e.Name}")[0].Text);
-        Assert.Contains("firing solution", g.Suggest("fire")[0].Note);
+        string tag = e.Call.ToLowerInvariant();
+        Assert.Equal($"fire all {tag}", g.Suggest("f")[0].Text);
+        Assert.Equal($"fire aft {tag}", g.Suggest("fire af")[0].Text);
+        Assert.Equal($"fire fore {tag}", g.Suggest($"fire fore {e.Name[..3]}")[0].Text);
+        Assert.Equal($"fire all {tag}", g.Suggest($"fire {e.Name}")[0].Text);
+        Assert.Contains(e.Title, g.Suggest("fire")[0].Note);
     }
 
+
     [Fact]
-    public void Dragging_from_the_ship_to_a_mark_fires_the_solution()
+    public void Dragging_from_the_ship_to_an_enemy_gives_the_target()
     {
         var (g, e) = WithContact();
         Assert.False(g.StartAim(g.Ship.X + 40, g.Ship.Y));
         Assert.True(g.StartAim(g.Ship.X + 3, g.Ship.Y - 3));
         Assert.True(g.Slowed);
-        var (bearing, range) = g.Solution(e);
-        double tx = g.Ship.X + Nav.Dx(bearing) * range, ty = g.Ship.Y + Nav.Dy(bearing) * range;
-        g.MoveAim(tx + 5, ty - 5);
+        g.MoveAim(e.X + 5, e.Y - 5);
         new Painter().Draw(g);
-        Assert.Equal((Math.Round(tx, 3), Math.Round(ty, 3)), (Math.Round(g.Aim.X, 3), Math.Round(g.Aim.Y, 3)));
+        Assert.Equal(e, g.Picked);
         g.ReleaseAim();
         Assert.False(g.Aiming);
-        Assert.Contains(g.Log, l => l.Text == $"> fire all {Nav.Deg(bearing)} {Nav.Metres(range)}");
-        Assert.NotEmpty(g.Shots);
+        Assert.All(g.Ship.Guns, gun => Assert.Equal(e, gun.Target));
     }
+
 
     [Fact]
     public void Aiming_can_be_abandoned()
@@ -292,7 +362,7 @@ public class SessionTests
         g.MoveAim(g.Ship.X + 50, g.Ship.Y);
         g.CancelAim();
         g.ReleaseAim();
-        Assert.Empty(g.Shots);
+        Assert.All(g.Ship.Guns, gun => Assert.Null(gun.Target));
         Assert.False(new Session(7).StartAim(g.Home.X, g.Home.Y));
     }
 
@@ -311,24 +381,6 @@ public class SessionTests
         Assert.DoesNotContain(g.Suggest("fire"), s => s.Note.Contains("last seen"));
     }
 
-    [Fact]
-    public void A_solution_is_written_out_as_an_order()
-    {
-        var (g, e) = WithContact();
-        foreach (string ask in new[] { $"solve {e.Tag}", $"firing solution {e.Tag}", "solve", "firing solution" })
-        {
-            g.Order(ask);
-            var (bearing, range) = g.Solution(e);
-            Assert.Equal($"fire all {Nav.Deg(bearing)} {Nav.Metres(range)}", g.Draft);
-        }
-        g.Order(g.Draft!);
-        Assert.NotEmpty(g.Shots);
-        Assert.Null(g.Draft);
-        e.X = g.Ship.X + 130;
-        g.Order("solve");
-        Assert.Null(g.Draft);
-        Assert.Contains("Out of reach", Last(g));
-    }
 
     [Fact]
     public void Suggestions_fit_the_situation_and_are_valid_orders()

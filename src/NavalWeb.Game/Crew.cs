@@ -10,16 +10,16 @@ public sealed class Crew
     public Crew(Ship ship, Random rng)
     {
         _ship = ship;
-        Hands.Add(new("Holm", Role.Captain, null, 256, Deck.BridgeFloor));
-        Hands.Add(new("Bech", Role.Engineer, null, 66, Deck.PowderFloor));
-        Hands.Add(new("Juhl", Role.Engineer, null, 98, Deck.PowderFloor));
-        Hands.Add(new("Krogh", Role.Loader, ship.Aft, 198, Deck.LoaderFloor));
-        Hands.Add(new("Lind", Role.ShellHand, ship.Aft, 206, Deck.ShellFloor));
-        Hands.Add(new("Moss", Role.PowderHand, ship.Aft, 206, Deck.PowderFloor));
-        Hands.Add(new("Ness", Role.Loader, ship.Fore, 294, Deck.LoaderFloor));
-        Hands.Add(new("Ravn", Role.ShellHand, ship.Fore, 286, Deck.ShellFloor));
-        Hands.Add(new("Skov", Role.PowderHand, ship.Fore, 286, Deck.PowderFloor));
-        Hands.Add(new("Toft", Role.Cook, null, 342, Deck.ShellFloor));
+        Hands.Add(new("Holm", Role.Captain, null, 272, Deck.BridgeFloor));
+        Hands.Add(new("Bech", Role.Engineer, null, 188, Deck.PowderFloor));
+        Hands.Add(new("Juhl", Role.Engineer, null, 212, Deck.PowderFloor));
+        Hands.Add(new("Krogh", Role.Loader, ship.Aft, 144, Deck.LoaderFloor));
+        Hands.Add(new("Lind", Role.ShellHand, ship.Aft, 152, Deck.ShellFloor));
+        Hands.Add(new("Moss", Role.PowderHand, ship.Aft, 152, Deck.PowderFloor));
+        Hands.Add(new("Ness", Role.Loader, ship.Fore, 310, Deck.LoaderFloor));
+        Hands.Add(new("Ravn", Role.ShellHand, ship.Fore, 302, Deck.ShellFloor));
+        Hands.Add(new("Skov", Role.PowderHand, ship.Fore, 302, Deck.PowderFloor));
+        Hands.Add(new("Toft", Role.Cook, null, 358, Deck.ShellFloor));
         for (int i = 0; i < Hands.Count; i++)
         {
             Hands[i].Bunk = i;
@@ -134,7 +134,7 @@ public sealed class Crew
 
     private void Eat(Sailor h, double dt)
     {
-        if (!h.MoveTo(324 + h.Bunk % 5 * 8, Deck.LoaderFloor, dt)) return;
+        if (!h.MoveTo(340 + h.Bunk % 5 * 8, Deck.LoaderFloor, dt)) return;
         h.Timer += dt * (_ship[SectionId.Canteen].Hp < 0.25 ? 0.4 : 1);
         if (h.Timer < 6) return;
         if (_ship.Food >= 1) { _ship.Food -= 1; h.Hunger = 0; }
@@ -150,7 +150,7 @@ public sealed class Crew
         else if (h.Fatigue <= 0) SetDuty(h, Duty.Station);
     }
 
-    public static double BunkX(int bunk) => 132 + bunk / 3 * 10;
+    public static double BunkX(int bunk) => 79 + bunk / 3 * 10;
 
     private void Repair(Sailor h, double dt)
     {

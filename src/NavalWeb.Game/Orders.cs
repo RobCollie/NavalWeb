@@ -6,7 +6,7 @@ namespace NavalWeb.Game;
 public sealed partial class Session
 {
     private static readonly HashSet<string> Filler =
-        ["to", "the", "at", "and", "then", "bearing", "range", "gun", "guns", "of", "a", "for", "please", "m", "metres", "meters", "degrees", "knots", "kn", "course", "heading"];
+        ["to", "the", "at", "and", "then", "bearing", "range", "gun", "guns", "of", "on", "for", "please", "m", "metres", "meters", "degrees", "knots", "kn", "course", "heading"];
 
     public static readonly (string Order, string Meaning)[] OrderBook =
     [
@@ -16,10 +16,9 @@ public sealed partial class Session
         ("plot 045 4000 090 2500", "Follow legs of bearing and distance in metres"),
         ("clear plot", "Forget the plotted course"),
         ("drop anchor / weigh anchor", "Hold position, or get under way"),
-        ("fire fore 120 4000", "Fire fore, aft or all guns on a bearing and range"),
-        ("fire B, then Tab", "Fill in a firing solution on contact B"),
-        ("hold our ship, drag and let go", "Aim by hand, by mouse or finger. Let go to fire"),
-        ("solve B", "Get a firing solution on contact B, ready to send"),
+        ("fire fore B / fire aft B / fire all B", "Give guns a target. They keep firing while they can"),
+        ("hold fire / hold fire aft", "Stop all guns, or one"),
+        ("press our ship, drag to an enemy", "Give both guns that target, by mouse or finger"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
         ("zoom out / zoom in", "Show more or less of the chart. The mouse wheel works too"),
         ("ship", "Open or close the ship view at sea"),
@@ -36,12 +35,8 @@ public sealed partial class Session
     /// <summary>Set when the player asks for a fresh campaign.</summary>
     public bool NewGameRequested { get; private set; }
 
-    /// <summary>An order the bridge has written out, waiting for the player to send it.</summary>
-    public string? Draft { get; private set; }
-
     public void Order(string input)
     {
-        Draft = null;
         input = input.Trim();
         if (input.Length == 0) return;
         Say("> " + input, Tone.Order);
@@ -70,8 +65,9 @@ public sealed partial class Session
             case "clear" or "cancel": Ship.Plot.Clear(); Say("Plot cleared. Holding the present course."); break;
             case "anchor" or "drop" or "lower": Anchor(true); break;
             case "weigh" or "raise" or "up": Anchor(false); break;
-            case "fire" or "shoot": Fire(args); break;
-            case "solve" or "solution" or "firing": Solve([.. args.Where(a => a != "solution")]); break;
+            case "fire" or "shoot" or "target" or "engage": Fire(args); break;
+            case "fore" or "aft" or "all": Fire([head, .. args.Where(a => a != "fire")]); break;
+            case "hold" or "cease": HoldFire(args); break;
             case "action" or "battle": Crew.ActionStations = true; Say("All hands to action stations.", Tone.Good); break;
             case "stand" or "relax": Crew.ActionStations = false; Say("Standing down. Meals and sleep may resume."); break;
             case "assign" or "swap": Assign(args); break;
@@ -210,65 +206,6 @@ public sealed partial class Session
             if (Ship.Plot.Count > 0) Ship.OrderedSpeed = Ship.DesignSpeed;
             Say("Anchor aweigh." + (Ship.Plot.Count > 0 ? " Following the plot." : ""));
         }
-    }
-
-    private void Fire(string[] args)
-    {
-        if (!AtSea()) return;
-        string which = args.Length > 0 && !Number(args[0], out _) ? args[0] : "all";
-        var nums = args.Where(a => Number(a, out _)).ToArray();
-        if (nums.Length != 2) { Say("Give a bearing and a range, like \"fire fore 120 4000\".", Tone.Bad); return; }
-        Number(nums[0], out double bearing);
-        Number(nums[1], out double metres);
-        double distance = metres / Nav.MetresPerPixel;
-        if (distance < 4) { Say("That is too close. Minimum range is 200 m.", Tone.Bad); return; }
-        if (distance > Ship.GunRange + 0.01) { Say($"Out of reach. Our guns carry {Nav.Metres(Ship.GunRange)} m.", Tone.Bad); return; }
-        Gun[] guns;
-        switch (which)
-        {
-            case "fore" or "forward" or "front" or "bow": guns = [Ship.Fore]; break;
-            case "aft" or "rear" or "back" or "stern": guns = [Ship.Aft]; break;
-            case "all" or "both" or "broadside": guns = [Ship.Fore, Ship.Aft]; break;
-            default: Say($"There is no \"{which}\" gun. Use fore, aft or all.", Tone.Bad); return;
-        }
-        foreach (var gun in guns)
-        {
-            if (Ship[gun.Section].Hp < 0.25) { Say($"The {gun.Name} gun is out of action.", Tone.Bad); continue; }
-            if (!Bears(gun, bearing)) { Say($"The {gun.Name} gun cannot bear. The bridge is in the way.", Tone.Bad); continue; }
-            if (!gun.Loaded) { Say($"The {gun.Name} gun is not loaded.", Tone.Bad); continue; }
-            gun.Loaded = false;
-            gun.Recoil = 1;
-            double steady = 1 - 0.22 * Ship.Upgrades[4];
-            double b = bearing + Gauss() * 0.7 * steady, d = distance * (1 + Gauss() * 0.015 * steady);
-            Launch(Ship.X, Ship.Y, Ship.X + Nav.Dx(b) * d, Ship.Y + Nav.Dy(b) * d, Ship.GunDamage, true);
-            Say($"{char.ToUpperInvariant(gun.Name[0])}{gun.Name[1..]} gun fired, {Nav.Deg(bearing)} at {metres:0} m.");
-        }
-    }
-
-    public (double Bearing, double Range) Solution(Enemy e)
-    {
-        double flight = 0, x = e.X, y = e.Y;
-        for (int i = 0; i < 4; i++)
-        {
-            flight = Nav.Dist(Ship.X, Ship.Y, x, y) / ShellSpeed;
-            double lead = e.Speed * PixelsPerKnotSecond * flight;
-            x = e.X + Nav.Dx(e.Heading) * lead;
-            y = e.Y + Nav.Dy(e.Heading) * lead;
-        }
-        return (Nav.Bearing(Ship.X, Ship.Y, x, y), Nav.Dist(Ship.X, Ship.Y, x, y));
-    }
-
-    private void Solve(string[] args)
-    {
-        if (!AtSea()) return;
-        string tag = args.LastOrDefault() ?? "";
-        var target = Contacts.FirstOrDefault(e => tag == "" || char.ToLowerInvariant(e.Tag).ToString() == tag || e.Name.ToLowerInvariant() == tag);
-        if (target == null) { Say("No such contact in sight.", Tone.Bad); return; }
-        var (bearing, range) = Solution(target);
-        string answer = $"Solution on {target.Title}: bearing {Nav.Deg(bearing)}, range {Nav.Metres(range)} m.";
-        if (Nav.Metres(range) > Nav.Metres(Ship.GunRange)) { Say($"{answer} Out of reach for now.", Tone.Bad); return; }
-        Draft = $"fire all {Nav.Deg(bearing)} {Nav.Metres(range)}";
-        Say($"{answer} Press Enter to fire.", Tone.Good);
     }
 
     private void Assign(string[] args)

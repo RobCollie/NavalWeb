@@ -1,6 +1,6 @@
 namespace NavalWeb.Game;
 
-public enum SectionId { Engines, Bunks, AftGun, Bridge, ForeGun, Canteen, Bow }
+public enum SectionId { Stern, Bunks, AftGun, Engines, Bridge, ForeGun, Canteen, Bow }
 
 public sealed class Section(SectionId id, string name, int left, int right)
 {
@@ -24,6 +24,8 @@ public sealed class Gun(string name, SectionId section)
     public double Ramming { get; set; }
     public bool Loaded { get; set; }
     public double Recoil { get; set; }
+    public Target? Target { get; set; }
+    public GunState State { get; set; }
 }
 
 /// <summary>Deck plan. X runs from stern (left) to bow (right); floors run from the bridge down to the powder rooms.</summary>
@@ -34,7 +36,7 @@ public static class Deck
 
     public static readonly (double X, int Top, int Bottom)[] Ladders =
     [
-        (116, 1, 3), (178, 1, 3), (245, 0, 3), (312, 1, 3), (364, 1, 3),
+        (124, 1, 3), (232, 1, 3), (261, 0, 3), (328, 1, 3), (380, 1, 3),
     ];
 
     public static double YOf(double floor)
@@ -62,10 +64,10 @@ public sealed class Ship
 
     public Section[] Sections { get; } =
     [
-        new(SectionId.Engines, "engine room", 44, 122), new(SectionId.Bunks, "bunks", 122, 172),
-        new(SectionId.AftGun, "aft gun", 172, 222), new(SectionId.Bridge, "bridge", 222, 268),
-        new(SectionId.ForeGun, "fore gun", 268, 318), new(SectionId.Canteen, "canteen", 318, 370),
-        new(SectionId.Bow, "bow", 370, 436),
+        new(SectionId.Stern, "stern", 44, 70), new(SectionId.Bunks, "bunks", 70, 118),
+        new(SectionId.AftGun, "aft gun", 118, 168), new(SectionId.Engines, "engine room", 168, 238),
+        new(SectionId.Bridge, "bridge", 238, 284), new(SectionId.ForeGun, "fore gun", 284, 334),
+        new(SectionId.Canteen, "canteen", 334, 384), new(SectionId.Bow, "bow", 384, 436),
     ];
 
     public Gun Aft { get; } = new("aft", SectionId.AftGun);

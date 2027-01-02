@@ -26,24 +26,6 @@ public sealed partial class Session
             .ToList();
     }
 
-    /// <summary>Ships seen within the last two minutes, freshest information first, then known forts.</summary>
-    private IEnumerable<Mark> Targets()
-    {
-        foreach (var e in Sightings)
-        {
-            string[] words = [e.Tag.ToString().ToLowerInvariant(), e.Type.Name, e.Name.ToLowerInvariant()];
-            string who = $"{e.Tag} {e.Type.Name}";
-            if (CanSee(e))
-            {
-                var (bearing, range) = Solution(e);
-                yield return new(Nav.Deg(bearing), Nav.Metres(range), $"{who}, firing solution", words);
-            }
-            yield return Fix(e.SeenX, e.SeenY, $"{who}, {(CanSee(e) ? "in sight" : "last seen" + Ago(e.SeenAt))}", words);
-        }
-        foreach (var f in World.Forts.Where(f => f.Alive && f.Known).OrderBy(f => Nav.Dist(Ship.X, Ship.Y, f.X, f.Y)))
-            if (Nav.Dist(Ship.X, Ship.Y, f.X, f.Y) <= Ship.GunRange) yield return Fix(f.X, f.Y, f.Name, [.. f.Name.ToLowerInvariant().Split(' ')]);
-    }
-
     private IEnumerable<Mark> Places() => World.Ports.Where(p => p.Known)
         .OrderBy(p => Nav.Dist(Ship.X, Ship.Y, p.X, p.Y))
         .Select(p => Fix(p.X, p.Y, p.Name, [p.Name.ToLowerInvariant()]));
@@ -62,8 +44,15 @@ public sealed partial class Session
 
     private string Ago(double at) => SeaTime - at < 1 ? "" : $" {SeaTime - at:0} s ago";
 
-    private IEnumerable<Suggestion> FireOrders(string gun) => Targets().Select(t => new Suggestion($"fire {gun} {t.Bearing} {t.Range}",
-        t.Range > Nav.Metres(Ship.GunRange) ? t.Note + ", out of reach" : t.Note));
+    private IEnumerable<Suggestion> FireOrders(string gun) =>
+        Targets.Select(t => new Suggestion($"fire {gun} {t.Call.ToLowerInvariant()}", Describe(t)));
+
+    private string Describe(Target t)
+    {
+        string seen = t is Enemy e && !CanSee(e) ? ", last seen" + Ago(e.SeenAt) : "";
+        double range = t is Enemy lost && !CanSee(lost) ? Nav.Dist(Ship.X, Ship.Y, lost.SeenX, lost.SeenY) : Nav.Dist(Ship.X, Ship.Y, t.X, t.Y);
+        return $"{t.Title}, {Nav.Metres(range)} m{seen}{(range > Ship.GunRange ? ", out of reach" : "")}";
+    }
 
     /// <summary>Lets a name stand in for the numbers: "fire aft b" or "course ravn".</summary>
     private IEnumerable<Suggestion> ByName(string text)
@@ -78,9 +67,10 @@ public sealed partial class Session
             case "fire":
                 string gun = words.Length > 2 ? words[1] : "all";
                 if (gun is not ("all" or "fore" or "aft")) return [];
-                return Targets().Where(Named).Select(t => new Suggestion($"fire {gun} {t.Bearing} {t.Range}", t.Note));
+                return Targets.Where(t => t.Names.Append(t.Call.ToLowerInvariant()).Any(n => n.StartsWith(name, StringComparison.Ordinal)))
+                    .Select(t => new Suggestion($"fire {gun} {t.Call.ToLowerInvariant()}", Describe(t)));
             case "course" when words.Length == 2:
-                return Places().Concat(Targets()).Where(Named).Select(p => new Suggestion($"course {p.Bearing}", p.Note));
+                return Places().Where(Named).Select(p => new Suggestion($"course {p.Bearing}", p.Note));
             case "plot" when words.Length == 2:
                 return Places().Where(Named).Select(PlotTo);
             default: return [];
@@ -101,8 +91,7 @@ public sealed partial class Session
     {
         foreach (string gun in new[] { "all", "fore", "aft" })
             foreach (var shot in FireOrders(gun)) yield return shot;
-        if (!Targets().Any()) yield return new("fire ", "Gun, bearing and metres");
-        foreach (var e in Contacts) yield return new($"solve {char.ToLowerInvariant(e.Tag)}", $"Firing solution on {e.Title}");
+        if (Ship.Guns.Any(g => g.Target != null)) yield return new("hold fire", "Stop all guns");
 
         foreach (var p in Places()) yield return new($"course {p.Bearing}", $"{p.Note}, {p.Range} m");
         yield return new("speed ", "Knots");

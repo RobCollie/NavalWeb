@@ -62,25 +62,24 @@ try:
         print("frames per second at sea", page.evaluate(COUNT))
         order("time 1")
         order("action stations")
-        solve = page.locator(".quick button", has_text="firing solution")
-        if solve.count():
-            solve.first.click()
-            time.sleep(0.4)
-            ready = page.input_value("#order")
-            print("the button wrote", repr(ready))
-            if "Out of reach" not in log()[-1]:
-                assert re.fullmatch(r"fire all \d{3} \d+", ready), ready
-                shot("solution")
-                page.keyboard.press("Enter")
-                time.sleep(0.6)
-                assert any(ready in line for line in log()), "Enter did not fire"
+        fire = page.locator(".quick button", has_text="fire all")
+        if fire.count():
+            fire.first.click()
+            time.sleep(0.5)
+            print("guns:", page.locator(".gun").all_inner_texts())
+            assert page.locator(".aim[aria-pressed=true]").count() == 2, "the switches do not show the target"
+            time.sleep(4)
+            shot("firing")
+            page.locator(".aim[aria-pressed=true]").first.click()
+            time.sleep(0.5)
+            assert page.locator(".aim[aria-pressed=true]").count() <= 1, "the switch did not release the gun"
         shot("sea")
         page.fill("#order", "")
         page.locator("#order").press_sequentially("fire")
         time.sleep(0.4)
         shot("suggestions")
         print("offers", page.locator("#offers li").all_inner_texts())
-        if solve.count():
+        if page.locator("#offers li").count():
             page.keyboard.press("ArrowDown")
             page.keyboard.press("ArrowDown")
             page.keyboard.press("ArrowUp")
@@ -88,7 +87,7 @@ try:
             time.sleep(0.2)
             filled = page.input_value("#order")
             print("Tab filled in", filled)
-            assert re.fullmatch(r"fire \w+ \d+ \d+", filled), filled
+            assert re.fullmatch(r"fire \w+ \w+", filled), filled
             assert page.evaluate("document.activeElement.id") == "order", "Tab left the order line"
             page.keyboard.press("Enter")
             time.sleep(0.3)
@@ -128,7 +127,6 @@ try:
         page.mouse.move(x, y)
         time.sleep(0.2)
         assert page.evaluate("document.getElementById('view').style.cursor") == "grab", "no grip on the ship"
-        before = sum(line.startswith("> fire all") for line in log())
         page.mouse.down()
         time.sleep(0.15)
         page.mouse.move(x - 60, y - 60, steps=4)
@@ -137,8 +135,7 @@ try:
         shot("aiming")
         page.mouse.up()
         time.sleep(0.5)
-        assert sum(line.startswith("> fire all") for line in log()) == before + 1, "the drag did not fire"
-        print("the drag gave", [line for line in log() if line.startswith("> fire all")][-1])
+        assert "No target there" in log()[-1] or any("fire all" in line for line in log()[-4:]), log()[-4:]
         page.set_viewport_size({"width": 1920, "height": 1080})
         time.sleep(0.7)
         shot("sea-1920")

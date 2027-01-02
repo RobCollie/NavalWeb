@@ -104,27 +104,26 @@
                     else
                     {
                         <table>
-                            <thead><tr><th>Contact</th><th>Bearing</th><th>Range</th><th>Course</th><th>Knots</th></tr></thead>
+                            <thead><tr><th>Contact</th><th>Bearing</th><th>Range</th><th colspan="2">Guns</th></tr></thead>
                             <tbody>
                                 @foreach (var e in g.Contacts)
                                 {
-                                    string solve = $"solve {e.Tag}";
-                                    <tr><td><button type="button" class="aim" title="Firing solution on @e.Title" @onclick="() => Give(solve)">@e.Tag @e.Type.Name</button></td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td><td>@Nav.Deg(e.Heading)</td><td>@e.Speed.ToString("0")</td></tr>
+                                    <tr><td>@e.Tag @e.Type.Name</td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td>@GunButtons(g, e)</tr>
                                 }
                             </tbody>
                         </table>
                     }
                     <h2>Chart marks</h2>
                     <table>
-                        <thead><tr><th>Place</th><th>Bearing</th><th>Range</th></tr></thead>
+                        <thead><tr><th>Place</th><th>Bearing</th><th>Range</th><th colspan="2"></th></tr></thead>
                         <tbody>
                             @foreach (var p in g.World.Ports.Where(p => p.Known))
                             {
-                                <tr><td>@p.Name</td><td>@Bearing(g, p.X, p.Y)</td><td>@Range(g, p.X, p.Y)</td></tr>
+                                <tr><td>@p.Name</td><td>@Bearing(g, p.X, p.Y)</td><td>@Range(g, p.X, p.Y)</td><td colspan="2"></td></tr>
                             }
                             @foreach (var f in g.World.Forts.Where(f => f.Known && f.Alive))
                             {
-                                <tr class="foe"><td>@f.Name</td><td>@Bearing(g, f.X, f.Y)</td><td>@Range(g, f.X, f.Y)</td></tr>
+                                <tr class="foe"><td>@f.Name</td><td>@Bearing(g, f.X, f.Y)</td><td>@Range(g, f.X, f.Y)</td>@GunButtons(g, f)</tr>
                             }
                         </tbody>
                     </table>
@@ -140,6 +139,13 @@
                     }
                 </dl>
             <p><b>@g.Ship.Money</b> crowns</p>
+            @if (g.DockedAt == null)
+            {
+                @foreach (var gun in g.Ship.Guns)
+                {
+                    <p class="gun @(gun.State is GunState.CannotBear or GunState.Disabled or GunState.OutOfReach ? "stuck" : "")">@GunLine(gun)</p>
+                }
+            }
             <p class="hands">@Hands(g)</p>
         </section>
 
@@ -187,7 +193,7 @@
     {
         null => "",
         { DockedAt: not null } => "leave harbour",
-        { InDanger: true } => "fire fore 120 4000",
+        { InDanger: true } => "fire fore b",
         _ => "plot 045 4000 090 2500",
     };
 
@@ -299,11 +305,6 @@
     {
         if (_game is not { } g || !OperatingSystem.IsBrowser()) return;
         g.Order(order);
-        if (g.Draft is { } draft)
-        {
-            _text = draft;
-            CloseOffers();
-        }
         if (g.NewGameRequested)
         {
             _game = g = NewSession();
@@ -361,7 +362,8 @@
         list.Add(g.Ship.Anchored ? "weigh anchor" : "drop anchor");
         if (!g.Ship.Anchored) list.Add(g.Ship.OrderedSpeed > 0 ? "stop" : "ahead full");
         list.Add(g.Crew.ActionStations ? "stand down" : "action stations");
-        if (g.Contacts.FirstOrDefault() is { } near) list.Add($"firing solution {near.Tag}");
+        if (g.Contacts.FirstOrDefault() is { } near && g.Ship.Guns.Any(x => x.Target != near)) list.Add($"fire all {near.Tag}");
+        if (g.Ship.Guns.Any(x => x.Target != null)) list.Add("hold fire");
         list.Add(g.ShipView ? "chart view" : "ship view");
         list.Add(g.Paused ? "resume" : "pause");
         list.Add("help");
@@ -373,6 +375,26 @@
         ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, Ship.MaxFood),
         ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
     ];
+
+    /// <summary>Two switches that put the fore or aft gun on a target, or take it off.</summary>
+    private RenderFragment GunButtons(Session g, Target t) => @<text>
+        @foreach (var gun in g.Ship.Guns)
+        {
+            bool on = gun.Target == t;
+            string order = on ? $"hold fire {gun.Name}" : $"fire {gun.Name} {t.Call.ToLowerInvariant()}";
+            <td><button type="button" class="aim" aria-pressed="@(on ? "true" : "false")" @onclick="() => Give(order)">@gun.Name</button></td>
+        }
+    </text>;
+
+    private static string GunLine(Gun gun)
+    {
+        string loading = gun.Loaded ? "loaded" : "loading";
+        return gun.Target is not { } t ? $"{gun.Name} gun: {loading}" : $"{gun.Name} gun on {t.Call}: " + gun.State switch
+        {
+            GunState.Engaging => "firing", GunState.CannotBear => "cannot bear", GunState.OutOfReach => "out of reach",
+            GunState.Disabled => "out of action", _ => "waiting",
+        };
+    }
 
     /// <summary>One line on the crew, for when the full list is out of sight.</summary>
     private static string Hands(Session g)

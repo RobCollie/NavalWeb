@@ -42,15 +42,15 @@ public sealed class Port
     public int[] Prices { get; } = new int[Goods.All.Length];
 }
 
-public sealed class Fort
+public sealed class Fort() : Target(90)
 {
     public required string Name { get; init; }
-    public double X { get; init; }
-    public double Y { get; init; }
-    public double Hp { get; set; } = 90;
+    public override string Title => Name;
+    public override string Call => Name.Split(' ')[^1];
+    public override string[] Names => Name.ToLowerInvariant().Split(' ');
+    public override double Size => 1;
     public double Reload { get; set; } = 4;
     public bool Known { get; set; }
-    public bool Alive => Hp > 0;
 }
 
 public sealed record Good(string Name, int BasePrice);
