@@ -34,6 +34,53 @@ export function guardKeys() {
   });
 }
 
+// The game reads the pointer once per frame, so moving it costs no page updates.
+const pointer = { state: -1, x: 0, y: 0, fromX: 0, fromY: 0 };
+const AWAY = -1, HOVER = 0, HELD = 1, RELEASED = 2, CANCELLED = 3;
+
+export function watchPointer() {
+  const canvas = document.getElementById("view");
+  const place = e => {
+    const box = canvas.getBoundingClientRect();
+    pointer.x = e.clientX - box.left;
+    pointer.y = e.clientY - box.top;
+  };
+  canvas.addEventListener("pointerdown", e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    place(e);
+    pointer.fromX = pointer.x;
+    pointer.fromY = pointer.y;
+    pointer.state = HELD;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!e.isPrimary) return;
+    place(e);
+    if (pointer.state === AWAY) pointer.state = HOVER;
+  });
+  canvas.addEventListener("pointerup", e => {
+    if (!e.isPrimary || pointer.state !== HELD) return;
+    place(e);
+    pointer.state = RELEASED;
+  });
+  canvas.addEventListener("pointercancel", () => { pointer.state = CANCELLED; });
+  canvas.addEventListener("pointerleave", () => { if (pointer.state === HOVER) pointer.state = AWAY; });
+  // Keep the order line focused while aiming.
+  canvas.addEventListener("mousedown", e => e.preventDefault());
+  addEventListener("keydown", e => { if (e.key === "Escape" && pointer.state === HELD) pointer.state = CANCELLED; });
+}
+
+export function readPointer() {
+  const now = [pointer.state, pointer.x, pointer.y, pointer.fromX, pointer.fromY];
+  if (pointer.state >= RELEASED) pointer.state = HOVER;
+  return now;
+}
+
+export function setCursor(name) {
+  const canvas = document.getElementById("view");
+  if (canvas) canvas.style.cursor = name;
+}
+
 export function focusOrder() {
   document.getElementById("order")?.focus();
 }

@@ -98,6 +98,23 @@ try:
         time.sleep(0.2)
         print("history", page.input_value("#order"))
         page.fill("#order", "")
+        # Press on our ship, drag and let go.
+        time.sleep(0.6)
+        x, y = map(int, page.get_attribute("#view", "data-ship").split(","))
+        page.mouse.move(x, y)
+        time.sleep(0.2)
+        assert page.evaluate("document.getElementById('view').style.cursor") == "grab", "no grip on the ship"
+        before = sum(line.startswith("> fire all") for line in log())
+        page.mouse.down()
+        time.sleep(0.15)
+        page.mouse.move(x - 60, y - 60, steps=4)
+        page.mouse.move(x - 130, y - 20, steps=4)
+        time.sleep(0.3)
+        shot("aiming")
+        page.mouse.up()
+        time.sleep(0.5)
+        assert sum(line.startswith("> fire all") for line in log()) == before + 1, "the drag did not fire"
+        print("the drag gave", [line for line in log() if line.startswith("> fire all")][-1])
         page.set_viewport_size({"width": 1920, "height": 1080})
         time.sleep(0.7)
         shot("sea-1920")

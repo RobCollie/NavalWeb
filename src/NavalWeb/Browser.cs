@@ -25,6 +25,17 @@ internal static partial class Browser
     [JSImport("focusOrder", "browser")]
     internal static partial void FocusOrder();
 
+    [JSImport("watchPointer", "browser")]
+    internal static partial void WatchPointer();
+
+    /// <summary>State, position and where the press began, in CSS pixels on the picture.</summary>
+    [JSImport("readPointer", "browser")]
+    [return: JSMarshalAs<JSType.Array<JSType.Number>>]
+    internal static partial double[] ReadPointer();
+
+    [JSImport("setCursor", "browser")]
+    internal static partial void SetCursor(string name);
+
     [JSImport("guardKeys", "browser")]
     internal static partial void GuardKeys();
 

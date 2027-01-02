@@ -2,7 +2,7 @@
 @using System.Diagnostics
 
 <main class="@(_view.FullPage ? "full" : "stacked") @(_game is { ShipShown: false } ? "chart" : "ship")" style="@Measures">
-    <canvas id="view" hidden="@(_game is null)" role="img" aria-label="@Scene"></canvas>
+    <canvas id="view" hidden="@(_game is null)" data-ship="@ShipOnPage" role="img" aria-label="@Scene"></canvas>
 
     @if (_game is not { } g)
     {
@@ -12,7 +12,7 @@
     {
         @if (g.Paused || g.Slowed)
         {
-            <p class="clock">@(g.Paused ? "Clock stopped" : "Time slowed while you write")</p>
+            <p class="clock">@(g.Paused ? "Clock stopped" : (g.Aiming ? "Time slowed while you aim" : "Time slowed while you write"))</p>
         }
 
         <div id="log" class="log" role="log" tabindex="0">
@@ -153,12 +153,24 @@
     private readonly List<string> _sent = [];
     private Session? _game;
     private View _view = View.Fit(1280, 720, 1);
-    private string _text = "";
+    private string _text = "", _cursor = "";
+    private bool _pressed;
     private int _recall, _logged, _pick = -1;
     private List<Suggestion> _offers = [];
 
     private string Measures => string.Create(System.Globalization.CultureInfo.InvariantCulture,
         $"--w:{_view.Width * _view.PixelSize:0.##}px;--h:{_view.Height * _view.PixelSize:0.##}px;--side:{_view.Side:0}px;--px:{_view.PixelSize:0.###}px;--sea:{(_view.Height - _view.Footer - Painter.PanelHeight) * _view.PixelSize:0}px");
+
+    /// <summary>Where our ship is on the page. The browser test uses it to find her.</summary>
+    private string? ShipOnPage
+    {
+        get
+        {
+            if (_game is not { DockedAt: null } g) return null;
+            var (x, y) = _painter.ToPicture(g.Ship.X, g.Ship.Y);
+            return $"{x * _view.PixelSize:0},{y * _view.PixelSize:0}";
+        }
+    }
 
     private string Scene => _game?.DockedAt is { } p
         ? $"The ship in cross-section, moored at {p.Name}" : "Sea chart above the ship in cross-section";
@@ -180,6 +192,7 @@
         StateHasChanged();
         await Task.Yield();
         Browser.GuardKeys();
+        Browser.WatchPointer();
         Browser.FocusOrder();
         await Run();
     }
@@ -200,6 +213,7 @@
                 last = now;
                 var g = _game!;
                 g.Typing = _text.Length > 0;
+                Point(g);
                 g.Update(dt);
                 _painter.Draw(g);
                 Browser.Present(_painter.Surface.Pixels, _painter.Width, _painter.Height);
@@ -211,6 +225,30 @@
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    private void Point(Session g)
+    {
+        if (!OperatingSystem.IsBrowser()) return;
+        double[] p = Browser.ReadPointer();
+        int state = (int)p[0];
+        var (x, y) = _painter.ToWorld(p[1] / _view.PixelSize, p[2] / _view.PixelSize);
+        if (state == 1 && !g.Aiming && !_pressed)
+        {
+            var (fromX, fromY) = _painter.ToWorld(p[3] / _view.PixelSize, p[4] / _view.PixelSize);
+            g.StartAim(fromX, fromY);
+        }
+        _pressed = state == 1;
+        if (g.Aiming)
+        {
+            g.MoveAim(x, y);
+            if (state == 2) { g.ReleaseAim(); Refresh(); }
+            else if (state != 1) g.CancelAim();
+        }
+        string cursor = g.Aiming ? "crosshair" : state == 0 && g.OverShip(x, y) ? "grab" : "default";
+        if (cursor == _cursor) return;
+        _cursor = cursor;
+        Browser.SetCursor(cursor);
     }
 
     private void Measure()

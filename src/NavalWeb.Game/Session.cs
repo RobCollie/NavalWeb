@@ -75,7 +75,7 @@ public sealed partial class Session
     private readonly Random _rng;
     private double _accumulator, _spawnTimer;
     private int _enemySerial;
-    private bool _warnedFuel, _warnedFood;
+    private bool _warnedFuel, _warnedFood, _toldToAim;
     private double _landWarning = double.NegativeInfinity;
 
     public World World { get; }
@@ -93,7 +93,7 @@ public sealed partial class Session
     public int TimeScale { get; private set; } = 1;
     /// <summary>Set while the player is writing an order. Time slows if the enemy is near.</summary>
     public bool Typing { get; set; }
-    public bool Slowed => Typing && InDanger;
+    public bool Slowed => (Typing || Aiming) && InDanger;
     /// <summary>The player has opened the ship view at sea.</summary>
     public bool ShipView { get; set; }
     /// <summary>In harbour, and when she goes down, the ship is always on show.</summary>
@@ -260,6 +260,8 @@ public sealed partial class Session
             if (visible && !e.Sighted)
             {
                 TimeScale = 1;
+                if (!_toldToAim) Say("To aim by hand, press on our ship, drag to a yellow mark and let go.");
+                _toldToAim = true;
                 Say($"Contact {e.Tag}: {e.Title}, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, e.X, e.Y))}, range {Nav.Metres(Nav.Dist(Ship.X, Ship.Y, e.X, e.Y))} m.", Tone.Bad);
             }
             else if (!visible && e.Sighted) Say($"Lost sight of {e.Title}.");
