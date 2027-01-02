@@ -58,7 +58,7 @@ internal sealed partial class SaveJson : JsonSerializerContext;
 /// <summary>One campaign: the ship, its crew, the sea and everyone on it.</summary>
 public sealed partial class Session
 {
-    public const double PixelsPerKnotSecond = 0.35;
+    public const double PixelsPerKnotSecond = 0.2;
     public const double ShellSpeed = 70, HitRadius = 4.5, DockRange = 16;
     private const double Step = 0.05;
     private const int EnemyCount = 9;
@@ -92,7 +92,8 @@ public sealed partial class Session
     public bool Paused { get; set; }
     public int TimeScale { get; private set; } = 1;
     /// <summary>Set while the player is writing an order. Time slows if the enemy is near.</summary>
-    public bool Typing { get; set; }
+    public string Writing { get; set; } = "";
+    public bool Typing => Writing.Length > 0;
     public bool Slowed => (Typing || Aiming) && InDanger;
     /// <summary>The player has opened the ship view at sea.</summary>
     public bool ShipView { get; set; }
@@ -203,7 +204,7 @@ public sealed partial class Session
         s.Speed += Math.Clamp(want - s.Speed, -change, change);
         if (s.Speed < 0.05) { s.Speed = 0; return; }
 
-        double rudder = (Crew.BridgeManned ? 20 : 10) * Math.Min(1, 0.25 + s.Speed / 10) * dt;
+        double rudder = (Crew.BridgeManned ? 12 : 6) * Math.Min(1, 0.25 + s.Speed / 10) * dt;
         s.Heading = Nav.Norm(s.Heading + Math.Clamp(Nav.Turn(s.Heading, s.OrderedCourse), -rudder, rudder));
         double d = s.Speed * PixelsPerKnotSecond * dt;
         double nx = s.X + Nav.Dx(s.Heading) * d, ny = s.Y + Nav.Dy(s.Heading) * d;
@@ -347,7 +348,7 @@ public sealed partial class Session
         }
         double wanted = e.Type.Knots * (engaged ? 1 : 0.6);
         e.Speed += Math.Clamp(wanted - e.Speed, -2 * dt, 2 * dt);
-        e.Heading = Nav.Norm(e.Heading + Math.Clamp(Nav.Turn(e.Heading, course), -18 * dt, 18 * dt));
+        e.Heading = Nav.Norm(e.Heading + Math.Clamp(Nav.Turn(e.Heading, course), -11 * dt, 11 * dt));
         double d = e.Speed * PixelsPerKnotSecond * dt;
         double nx = e.X + Nav.Dx(e.Heading) * d, ny = e.Y + Nav.Dy(e.Heading) * d;
         if (World.InBounds(nx, ny) && !World.IsLand(nx, ny)) { e.X = nx; e.Y = ny; }

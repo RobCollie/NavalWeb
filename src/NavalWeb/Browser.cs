@@ -28,7 +28,7 @@ internal static partial class Browser
     [JSImport("watchPointer", "browser")]
     internal static partial void WatchPointer();
 
-    /// <summary>State, position and where the press began, in CSS pixels on the picture.</summary>
+    /// <summary>State, position and where the press began, in CSS pixels on the picture, then wheel steps.</summary>
     [JSImport("readPointer", "browser")]
     [return: JSMarshalAs<JSType.Array<JSType.Number>>]
     internal static partial double[] ReadPointer();

@@ -11,7 +11,7 @@ public sealed partial class Session
 
     public bool Aiming { get; private set; }
 
-    public bool OverShip(double x, double y) => DockedAt == null && !Sunk && Nav.Dist(x, y, Ship.X, Ship.Y) <= Grip;
+    public bool OverShip(double x, double y) => DockedAt == null && !Sunk && Nav.Dist(x, y, Ship.X, Ship.Y) <= Grip * Zoom;
 
     /// <summary>One mark for each ship in sight, ahead of it if it is moving, and one for each fort in reach.</summary>
     public IEnumerable<AimMark> AimMarks()
@@ -30,7 +30,7 @@ public sealed partial class Session
     {
         get
         {
-            var near = AimMarks().Where(m => Nav.Dist(m.X, m.Y, _aimX, _aimY) <= Snap)
+            var near = AimMarks().Where(m => Nav.Dist(m.X, m.Y, _aimX, _aimY) <= Snap * Zoom)
                 .OrderBy(m => Nav.Dist(m.X, m.Y, _aimX, _aimY)).Take(1).ToList();
             return near.Count > 0 ? near[0] : new(_aimX, _aimY, Nav.Dist(_aimX, _aimY, Ship.X, Ship.Y) <= Ship.GunRange);
         }

@@ -51,6 +51,15 @@ public sealed partial class Session
     private Mark Fix(double x, double y, string note, string[] words) =>
         new(Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, x, y)), Nav.Metres(Nav.Dist(Ship.X, Ship.Y, x, y)), note, words);
 
+    /// <summary>A straight plot that stops 400 m off the quay, which is close enough to dock.</summary>
+    private Suggestion PlotTo(Mark place)
+    {
+        int range = Math.Max(200, place.Range - 400);
+        double bearing = double.Parse(place.Bearing, System.Globalization.CultureInfo.InvariantCulture), d = range / Nav.MetresPerPixel;
+        bool open = World.ClearWater(Ship.X, Ship.Y, bearing, d) >= d;
+        return new($"plot {place.Bearing} {range}", open ? $"Straight to {place.Note}" : $"{place.Note}, land in the way");
+    }
+
     private string Ago(double at) => SeaTime - at < 1 ? "" : $" {SeaTime - at:0} s ago";
 
     private IEnumerable<Suggestion> FireOrders(string gun) => Targets().Select(t => new Suggestion($"fire {gun} {t.Bearing} {t.Range}",
@@ -73,7 +82,7 @@ public sealed partial class Session
             case "course" when words.Length == 2:
                 return Places().Concat(Targets()).Where(Named).Select(p => new Suggestion($"course {p.Bearing}", p.Note));
             case "plot" when words.Length == 2:
-                return Places().Where(Named).Select(p => new Suggestion($"plot {p.Bearing} {p.Range}", p.Note));
+                return Places().Where(Named).Select(PlotTo);
             default: return [];
         }
     }
@@ -101,12 +110,14 @@ public sealed partial class Session
         yield return new("ahead half", $"{Ship.DesignSpeed / 2:0} knots");
         yield return new("ahead slow", "4 knots");
         yield return new("stop", "Engines stopped");
-        foreach (var p in Places()) yield return new($"plot {p.Bearing} {p.Range}", $"Straight to {p.Note}");
+        foreach (var p in Places()) yield return PlotTo(p);
         if (Ship.Plot.Count > 0) yield return new("clear plot", "Forget the plotted course");
         if (Ship.Anchored) yield return new("weigh anchor", "Get under way"); else yield return new("drop anchor", "Hold position");
         if (Crew.ActionStations) yield return new("stand down", "Let the crew eat and sleep");
         else yield return new("action stations", "Keep every hand at their post");
         if (World.Ports.Any(p => Nav.Dist(p.X, p.Y, Ship.X, Ship.Y) <= DockRange)) yield return new("dock", "Enter port");
+        if (CanZoomOut) yield return new("zoom out", "Show more of the chart");
+        if (CanZoomIn) yield return new("zoom in", "Look closer");
         yield return new("ship", ShipView ? "Close the ship view" : "Open the ship view");
         foreach (int t in new[] { 1, 2, 4 }) yield return new($"time {t}", "Clock speed");
         yield return Paused ? new("resume", "Start the clock") : new("pause", "Stop the clock");

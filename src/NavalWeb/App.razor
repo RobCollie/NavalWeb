@@ -22,6 +22,14 @@
                     }
                 </div>
 
+        @if (g.DockedAt == null)
+        {
+            <div class="zoom">
+                <button type="button" aria-label="Zoom in" disabled="@(!g.CanZoomIn)" @onclick="() => g.ZoomBy(-1)">+</button>
+                <button type="button" aria-label="Zoom out" disabled="@(!g.CanZoomOut)" @onclick="() => g.ZoomBy(1)">−</button>
+            </div>
+        }
+
         <div class="bar">
             <form @onsubmit="Submit">
                     @if (_offers.Count > 0)
@@ -212,7 +220,7 @@
                 double now = watch.Elapsed.TotalSeconds, dt = now - last;
                 last = now;
                 var g = _game!;
-                g.Typing = _text.Length > 0;
+                g.Writing = _text;
                 Point(g);
                 g.Update(dt);
                 _painter.Draw(g);
@@ -245,6 +253,7 @@
             if (state == 2) { g.ReleaseAim(); Refresh(); }
             else if (state != 1) g.CancelAim();
         }
+        if (p[5] != 0) g.ZoomBy((int)p[5]);
         string cursor = g.Aiming ? "crosshair" : state == 0 && g.OverShip(x, y) ? "grab" : "default";
         if (cursor == _cursor) return;
         _cursor = cursor;

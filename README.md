@@ -27,6 +27,7 @@ dotnet test tests/NavalWeb.Game.Tests
 | `leave harbour`, `dock` | Put to sea, or enter a port within 800 m |
 | `course 045`, `speed 12`, `ahead full`, `stop` | Steer by hand |
 | `plot 045 4000 090 2500` | Follow legs of bearing and metres |
+| `zoom out`, `zoom in` | Show more or less of the chart. The mouse wheel works too |
 | `drop anchor`, `weigh anchor` | Hold position, or get under way |
 | `fire fore 120 4000` | Fire `fore`, `aft` or `all` on a bearing and range |
 | `solve B` | Get a firing solution on contact B, ready to send |
