@@ -479,7 +479,9 @@ public class SessionTests
         foreach (string what in new[] { "fore gun", "aft gun", "castle", "bunk room" })
         {
             g.Order("build " + what);
-            Assert.True(g.Ship.Extra > length, what);
+            // Bunk beds go where the old bunks were. Everything else needs more ship.
+            if (what == "bunk room") Assert.Equal(length, g.Ship.Extra);
+            else Assert.True(g.Ship.Extra > length, what);
             length = g.Ship.Extra;
             painter.Draw(g);
         }

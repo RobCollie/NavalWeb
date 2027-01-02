@@ -58,9 +58,22 @@
                     <button type="submit">Send</button>
                 </form>
             <div class="quick" aria-label="Common orders">
-                    @foreach (var order in Quick(g))
+                    @if (_restarting)
                     {
-                        <button type="button" @onclick="() => Give(order)">@order</button>
+                        <span>Restart and lose this ship?</span>
+                        <button type="button" class="danger" @onclick="Restart">restart</button>
+                        <button type="button" @onclick="() => _restarting = false">keep sailing</button>
+                    }
+                    else
+                    {
+                        @foreach (var order in Quick(g))
+                        {
+                            <button type="button" @onclick="() => Give(order)">@order</button>
+                        }
+                        @if (!g.Sunk)
+                        {
+                            <button type="button" @onclick="() => _restarting = true">restart</button>
+                        }
                     }
                 </div>
         </div>
@@ -207,7 +220,7 @@
     private Session? _game;
     private View _view = View.Fit(1280, 720, 1);
     private string _text = "", _cursor = "";
-    private bool _pressed, _yard, _sliding;
+    private bool _pressed, _yard, _sliding, _restarting;
     private double _slideFrom;
     private int _recall, _logged, _pick = -1;
     private List<Suggestion> _offers = [];
@@ -370,6 +383,12 @@
         }
         Refresh();
         Browser.FocusOrder();
+    }
+
+    private void Restart()
+    {
+        _restarting = false;
+        Give("new game");
     }
 
     private void Offer()

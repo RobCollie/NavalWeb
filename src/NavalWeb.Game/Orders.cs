@@ -28,9 +28,9 @@ public sealed partial class Session
         ("buy 10 shells / sell 5 grain", "Trade in harbour. Powder, fuel and food are sold too"),
         ("resupply", "Fill up on shells, powder, fuel and food"),
         ("repair / upgrade guns", "Yard work in harbour"),
-        ("build fore gun / aft gun / castle / bunk room", "Add a compartment. The ship grows longer and a little slower"),
+        ("build fore gun / aft gun / castle / bunk room", "Yard work. Guns and the castle make the ship longer and a little slower"),
         ("time 1, 2 or 4 / pause / resume", "Control the clock"),
-        ("new game", "Start again in new waters"),
+        ("new game", "Start again in new waters. This ship and her save are gone"),
     ];
 
     /// <summary>Set when the player asks for a fresh campaign.</summary>
@@ -48,7 +48,7 @@ public sealed partial class Session
 
         switch (head)
         {
-            case "new": NewGameRequested = true; return;
+            case "new" or "restart": NewGameRequested = true; return;
             case "help" or "orders" or "?":
                 foreach (var (order, meaning) in OrderBook) Say($"{order}: {meaning}.");
                 return;
