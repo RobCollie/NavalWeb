@@ -66,9 +66,20 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0 6px 0 0; text-align: right; border-bottom: 1px solid var(--paper-line); font-weight: 400; }
 th { font-size: 13px; }
 th:first-child, td:first-child { text-align: left; }
-.aim { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.aim:hover { background: none; color: #9a2c19; }
+.aim { padding: 0 5px; border: 1px solid #8d7f5c; background: none; color: inherit; line-height: 1.3; }
+.aim:hover { background: #d9caa2; }
+.aim[aria-pressed="true"] { background: #9a2c19; border-color: #9a2c19; color: #fff; }
 .aim:focus-visible { outline-color: var(--paper-ink); }
+td:has(> .aim) { padding: 1px 0 1px 4px; width: 1%; }
+.aim:disabled { opacity: .55; cursor: default; }
+.tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.tabs button { flex: 1; padding: 3px 6px; color: inherit; background: none; border: 1px solid #8d7f5c; font-weight: 700; }
+.tabs [aria-pressed="true"] { background: var(--paper-ink); color: var(--paper); }
+.job { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 1px 0; border-bottom: 1px solid var(--paper-line); }
+.job em { font-style: normal; }
+.gun::first-letter { text-transform: uppercase; }
+.gauges .gun { margin: 2px 0 0; }
+.gun.stuck { color: var(--red); }
 .foe td { color: #9a2c19; }
 
 /* The picture fills the window. Panels keep to the corners, clear of the ship on the chart. */
@@ -79,7 +90,7 @@ th:first-child, td:first-child { text-align: left; }
 .full .paper { right: 12px; font-size: 13px; line-height: 1.4; max-height: calc(var(--sea) - 20px); overflow-y: auto; }
 .full .gauges, .full .crew { position: absolute; top: calc(var(--sea) + 10px); background: rgb(16 33 42 / .88); }
 .full .gauges { left: 12px; width: calc(var(--side) + 12 * var(--px)); max-width: 300px; }
-.full .crew { right: 12px; width: calc(var(--side) + 18 * var(--px)); max-width: 300px; font-size: 13px; }
+.full .crew { right: 12px; width: calc(var(--side) + 18 * var(--px)); max-width: 300px; font-size: 13px; max-height: calc(100vh - var(--sea) - 76px); overflow-y: auto; }
 /* With little room, what a sailor is busy with matters more than the job title. */
 .full .crew span { overflow: hidden; text-overflow: ellipsis; }
 .full .bar { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; gap: 10px; align-items: center; }

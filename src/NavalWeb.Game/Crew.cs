@@ -3,29 +3,59 @@ namespace NavalWeb.Game;
 /// <summary>Runs the people aboard: ammunition supply, meals, sleep, wounds and repairs.</summary>
 public sealed class Crew
 {
+    private static readonly string[] Names =
+    [
+        "Holm", "Bech", "Juhl", "Krogh", "Lind", "Moss", "Ness", "Ravn", "Skov", "Toft", "Dahl", "Friis", "Gram", "Hauge", "Iver",
+        "Kjær", "Lund", "Munk", "Nyrup", "Olsen", "Pagh", "Riis", "Sand", "Tang", "Ulrik", "Vang", "Wium", "Bach", "Vind",
+        "Storm", "Ager", "Birk",
+    ];
+
     private readonly Ship _ship;
+    private readonly Random _rng;
     public List<Sailor> Hands { get; } = [];
     public bool ActionStations { get; set; }
 
     public Crew(Ship ship, Random rng)
     {
-        _ship = ship;
-        Hands.Add(new("Holm", Role.Captain, null, 256, Deck.BridgeFloor));
-        Hands.Add(new("Bech", Role.Engineer, null, 66, Deck.PowderFloor));
-        Hands.Add(new("Juhl", Role.Engineer, null, 98, Deck.PowderFloor));
-        Hands.Add(new("Krogh", Role.Loader, ship.Aft, 198, Deck.LoaderFloor));
-        Hands.Add(new("Lind", Role.ShellHand, ship.Aft, 206, Deck.ShellFloor));
-        Hands.Add(new("Moss", Role.PowderHand, ship.Aft, 206, Deck.PowderFloor));
-        Hands.Add(new("Ness", Role.Loader, ship.Fore, 294, Deck.LoaderFloor));
-        Hands.Add(new("Ravn", Role.ShellHand, ship.Fore, 286, Deck.ShellFloor));
-        Hands.Add(new("Skov", Role.PowderHand, ship.Fore, 286, Deck.PowderFloor));
-        Hands.Add(new("Toft", Role.Cook, null, 342, Deck.ShellFloor));
-        for (int i = 0; i < Hands.Count; i++)
+        (_ship, _rng) = (ship, rng);
+        Muster();
+    }
+
+    /// <summary>Puts a hand at every post the ship has now, and a second one if there are bunk beds for them.</summary>
+    public void Muster()
+    {
+        foreach (var h in Hands) StowLoad(h);
+        Hands.Clear();
+        for (int watch = 0; watch < (_ship.HasBunkRoom ? 2 : 1); watch++)
         {
-            Hands[i].Bunk = i;
-            Hands[i].Hunger = rng.NextDouble() * 0.5;
-            Hands[i].Fatigue = rng.NextDouble() * 0.5;
+            int aside = watch * -7;
+            var bridge = _ship[SectionId.Bridge];
+            int engines = _ship[SectionId.Engines].Left;
+            Sign(Role.Captain, null, bridge.Right - 12 + aside, Deck.BridgeFloor);
+            Sign(Role.Engineer, null, engines + 20 + aside, Deck.PowderFloor);
+            Sign(Role.Engineer, null, engines + 44 + aside, Deck.PowderFloor);
+            foreach (var gun in new[] { _ship.Aft, _ship.Fore, _ship.UpperAft, _ship.UpperFore }.OfType<Gun>())
+            {
+                int x = gun.Room.Left, magazine = gun.IsFore ? x + 18 : x + 34;
+                Sign(Role.Loader, gun, x + 26 + aside, Deck.LoaderFloor);
+                Sign(Role.ShellHand, gun, magazine + aside, Deck.ShellFloor);
+                Sign(Role.PowderHand, gun, magazine + aside, Deck.PowderFloor);
+            }
+            Sign(Role.Cook, null, _ship[SectionId.Canteen].Left + 24 + aside, Deck.ShellFloor);
         }
+
+        void Sign(Role role, Gun? gun, double x, int floor) => Hands.Add(new(_ship, Names[Hands.Count % Names.Length], role, gun, x, floor)
+        {
+            Bunk = Hands.Count, Hunger = _rng.NextDouble() * 0.5, Fatigue = _rng.NextDouble() * 0.5,
+        });
+    }
+
+    /// <summary>Anything in hand goes back to the magazine.</summary>
+    private void StowLoad(Sailor h)
+    {
+        if (h.Carrying == Load.Shell) _ship.Shells++;
+        if (h.Carrying == Load.Powder) _ship.Powder++;
+        h.Carrying = Load.None;
     }
 
     public int EngineersOnDuty => Hands.Count(h => h.Role == Role.Engineer && h.AtPost);
@@ -97,7 +127,7 @@ public sealed class Crew
     private void Ram(Sailor h, double dt)
     {
         var g = h.Gun!;
-        if (!h.MoveTo(h.PostX, h.PostFloor, dt) || g.Loaded || _ship[g.Section].Hp < 0.25) return;
+        if (!h.MoveTo(h.PostX, h.PostFloor, dt) || g.Loaded || g.Room.Hp < 0.25) return;
         if (g.Ramming <= 0)
         {
             if (g.ShellsUp == 0 || g.PowderUp == 0) return;
@@ -115,7 +145,7 @@ public sealed class Crew
         if (h.Carrying == kind)
         {
             bool full = (kind == Load.Shell ? g.ShellsUp : g.PowderUp) >= Gun.RackSize;
-            double rackX = _ship[g.Section].Middle + (kind == Load.Shell ? -12 : 12);
+            double rackX = g.Room.Middle + (kind == Load.Shell ? -12 : 12);
             if (!h.MoveTo(rackX, Deck.LoaderFloor, dt) || full) return;
             if (kind == Load.Shell) g.ShellsUp++; else g.PowderUp++;
             h.Carrying = Load.None;
@@ -134,7 +164,7 @@ public sealed class Crew
 
     private void Eat(Sailor h, double dt)
     {
-        if (!h.MoveTo(324 + h.Bunk % 5 * 8, Deck.LoaderFloor, dt)) return;
+        if (!h.MoveTo(_ship[SectionId.Canteen].Left + 6 + h.Bunk % 5 * 8, Deck.LoaderFloor, dt)) return;
         h.Timer += dt * (_ship[SectionId.Canteen].Hp < 0.25 ? 0.4 : 1);
         if (h.Timer < 6) return;
         if (_ship.Food >= 1) { _ship.Food -= 1; h.Hunger = 0; }
@@ -143,14 +173,13 @@ public sealed class Crew
 
     private void LieDown(Sailor h, double dt)
     {
-        if (!h.MoveTo(BunkX(h.Bunk), Deck.LoaderFloor + h.Bunk % 3, dt)) return;
+        var (x, floor, _) = _ship.Berth(h.Bunk);
+        if (!h.MoveTo(x, floor, dt)) return;
         double comfort = _ship[SectionId.Bunks].Hp < 0.25 ? 0.4 : 1;
         h.Fatigue = Math.Max(0, h.Fatigue - dt / 22 * comfort);
         if (h.Duty == Duty.Sickbay) h.Health = Math.Min(1, h.Health + dt / 60 * comfort);
         else if (h.Fatigue <= 0) SetDuty(h, Duty.Station);
     }
-
-    public static double BunkX(int bunk) => 132 + bunk / 3 * 10;
 
     private void Repair(Sailor h, double dt)
     {
@@ -168,10 +197,7 @@ public sealed class Crew
         (a.PostFloor, b.PostFloor) = (b.PostFloor, a.PostFloor);
         foreach (var h in new[] { a, b })
         {
-            // Anything in hand goes back to the magazine.
-            if (h.Carrying == Load.Shell) _ship.Shells++;
-            if (h.Carrying == Load.Powder) _ship.Powder++;
-            h.Carrying = Load.None;
+            StowLoad(h);
             h.Timer = 0;
         }
     }

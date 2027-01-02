@@ -33,6 +33,8 @@ public sealed class Painter
     public void Resize(View view)
     {
         Footer = view.Footer;
+        // The gauges and the crew list cover the corners, so a long ship must be able to come out from under them.
+        _clear = view.FullPage ? (int)(view.Side / view.PixelSize) + 14 : 4;
         if (view.Width == Width && view.Height == Height) return;
         (Width, Height) = (view.Width, view.Height);
         Surface = new(Width, Height);
@@ -164,7 +166,7 @@ public sealed class Painter
             Surface.Ring(ex, ey, 5, Yellow, 14, MapHeight);
             Surface.Label(ex, ey - 2, e.Tag.ToString(), Yellow, Ink);
         }
-        Vessel(ship.X, ship.Y, ship.Heading, ship.Speed, 10, SteelLight, White);
+        Vessel(ship.X, ship.Y, ship.Heading, ship.Speed, 10 + ship.Extra / 40, SteelLight, White);
         if (ship.Anchored) Surface.Label(sx, Math.Min(sy + 9, MapHeight - 7), "ANCHOR", Paper, Ink);
 
         foreach (var shot in s.Shots)
@@ -194,35 +196,48 @@ public sealed class Painter
             _draftFrom = (ship.X, ship.Y);
             DrawDraft(draft);
         }
+        DrawTargets(s);
         Compass(s);
         if (s.Aiming) DrawAim(s);
     }
 
+    /// <summary>Marks around what the guns are on: yellow while they fire, grey while they cannot.</summary>
+    private void DrawTargets(Session s)
+    {
+        foreach (var group in s.Ship.Guns.Where(g => g.Target is { } t && (t is not Enemy e || s.CanSee(e))).GroupBy(g => g.Target!))
+        {
+            var (x, y) = ToPicture(group.Key.X, group.Key.Y);
+            bool firing = group.Any(g => g.State == GunState.Engaging);
+            Brackets(x, y, 8, firing ? Yellow : Steel);
+            string guns = string.Concat(group.Select(g => g.IsFore ? "F" : "A").Distinct());
+            if (y > 0 && y < MapHeight - 8) Surface.Label((int)x + 14, (int)y - 2, guns, firing ? Yellow : Steel, Ink);
+        }
+    }
+
     private void DrawAim(Session s)
     {
-        foreach (var mark in s.AimMarks())
+        foreach (var t in s.Pickable)
         {
-            var (mx, my) = ToPicture(mark.X, mark.Y);
-            Brackets(mx, my, 5, mark.InReach ? Yellow : Steel);
+            var (tx, ty) = ToPicture(t.X, t.Y);
+            Brackets(tx, ty, 6, Yellow);
         }
-        var aim = s.Aim;
-        double x = s.Ship.X, y = s.Ship.Y, bearing = Nav.Bearing(x, y, aim.X, aim.Y), range = Nav.Dist(x, y, aim.X, aim.Y);
-        var (px, py) = ToPicture(x, y);
-        var (ax, ay) = ToPicture(aim.X, aim.Y);
+        var (px, py) = ToPicture(s.Ship.X, s.Ship.Y);
         Surface.Ring(px, py, 9, White, 40, MapHeight);
+        var picked = s.Picked;
+        var end = picked != null ? (picked.X, picked.Y) : s.Pointer;
+        double bearing = Nav.Bearing(s.Ship.X, s.Ship.Y, end.Item1, end.Item2), range = Nav.Dist(s.Ship.X, s.Ship.Y, end.Item1, end.Item2);
         if (range < 12 * _zoom) return;
-        int color = aim.InReach ? White : Red;
-        Surface.Line(px + Nav.Dx(bearing) * 10, py + Nav.Dy(bearing) * 10, ax, ay, color, 3, MapHeight);
-        Brackets(ax, ay, 7, color);
-        MapSet(aim.X, aim.Y, color);
+        var (x, y) = ToPicture(end.Item1, end.Item2);
+        Surface.Line(px + Nav.Dx(bearing) * 10, py + Nav.Dy(bearing) * 10, x, y, White, 3, MapHeight);
+        if (picked == null) return;
+        Brackets(x, y, 9, White);
 
-        string guns = string.Join("+", s.Ship.Guns.Where(g => s.Ready(g, bearing)).Select(g => g.Name));
-        string state = !aim.InReach ? "OUT OF REACH" : guns == "" ? "NOT READY" : guns;
-        int ly = Sy(aim.Y) + (Nav.Dy(bearing) < 0 ? -24 : 12);
-        ly = Math.Clamp(ly, 2, MapHeight - 16);
-        int lx = Math.Clamp(Sx(aim.X), 26, Width - 26);
-        Surface.Label(lx, ly, $"{Nav.Deg(bearing)} {Nav.Metres(range)}", White, Ink);
-        Surface.Label(lx, ly + 7, state, guns == "" || !aim.InReach ? Red : Yellow, Ink);
+        string guns = string.Join("+", s.Ship.Guns.Where(g => s.Bears(g, bearing)).Select(g => g.Side).Distinct());
+        bool reach = range <= s.Ship.GunRange;
+        int ly = Math.Clamp((int)y + (Nav.Dy(bearing) < 0 ? -26 : 13), 2, MapHeight - 16);
+        int lx = Math.Clamp((int)x, 32, Width - 32);
+        Surface.Label(lx, ly, picked.Title, White, Ink);
+        Surface.Label(lx, ly + 7, reach ? guns : "OUT OF REACH", reach ? Yellow : Red, Ink);
     }
 
     /// <summary>Four corners around a point in the picture.</summary>
@@ -498,14 +513,22 @@ public sealed class Painter
 
     // ---- The ship in section ----
 
-    private int _bob;
+    private int _bob, _clear, _pan, _shipOrigin;
+
+    /// <summary>How far the ship can be slid either way, in picture pixels. Zero while all of her fits.</summary>
+    private int PanLimit(Ship ship) => Math.Max(0, (ShipWidth - 40 + ship.Extra) / 2 - (Width / 2 - _clear));
+
+    public bool CanPan(Session s) => _shipShown && PanLimit(s.Ship) > 0;
+    public bool OverPanel(double y) => _shipShown && y >= MapHeight;
+    public void Pan(int pixels) => _pan += pixels;
+
     /// <summary>How far the ship sits below the top of the panel, leaving room for the mast.</summary>
     private const int Draught = 13;
     private int Py(double y) => MapHeight + Draught + (int)Math.Floor(y) + _bob;
 
     private void ShipPanel(Session s)
     {
-        var ship = s.Ship;
+        var ship = _ship = s.Ship;
         bool sea = s.DockedAt == null;
         _bob = s.Sunk ? 30 : sea && !s.Paused ? (int)Math.Round(Math.Sin(s.Clock * 1.3) * (0.6 + ship.Speed / 18)) : 0;
         Surface.Rect(0, MapHeight, Width, Height - MapHeight, sea ? C(0x8FB2B8) : C(0x6E675C));
@@ -519,15 +542,20 @@ public sealed class Painter
             }
         int waterline = MapHeight + Draught + 76;
         Surface.Rect(0, waterline, Width, Height - waterline, Mid);
-        int margin = (Width - ShipWidth) / 2;
-        Surface.OriginX = margin;
+        int limit = PanLimit(ship);
+        _pan = Math.Clamp(_pan, -limit, limit);
+        _extra = ship.Extra;
+        int margin = (Width - ShipWidth - _extra) / 2 + _pan;
+        _shipOrigin = Surface.OriginX = margin;
 
         Hull();
+        Ensign(s);
         Superstructure(s);
         foreach (var section in ship.Sections) Interior(section, s);
-        foreach (var (lx, top, bottom) in Deck.Ladders)
+        Shaft(s);
+        foreach (var (lx, top, bottom) in ship.Ladders)
         {
-            int y0 = Py(Deck.YOf(top)) - 15, y1 = Py(Deck.YOf(bottom));
+            int y0 = Py(_ship.YOf(top)) - 15, y1 = Py(_ship.YOf(bottom));
             Surface.Rect((int)lx - 2, y0, 1, y1 - y0, Brass);
             Surface.Rect((int)lx + 2, y0, 1, y1 - y0, Brass);
             for (int y = y0 + 1; y < y1; y += 3) Surface.Rect((int)lx - 1, y, 3, 1, Brass);
@@ -550,7 +578,9 @@ public sealed class Painter
     }
 
     private static int HullLeft(double y) => 34 + (int)Math.Round(Math.Max(0, y - 74) * 0.42);
-    private static int HullRight(double y) => 452 - (int)Math.Round((y - 40) * 0.5 + Math.Max(0, y - 88) * 0.9);
+    private Ship _ship = new();
+    private int _extra;
+    private int HullRight(double y) => 452 + _extra - (int)Math.Round((y - 40) * 0.5 + Math.Max(0, y - 88) * 0.9);
 
     private void Hull()
     {
@@ -563,65 +593,114 @@ public sealed class Painter
         }
         Surface.Rect(HullLeft(106), Py(106), HullRight(106) - HullLeft(106), 1, Ink);
         // Raised bow with its railing, and the stern rail.
-        for (int i = 0; i < 9; i++) Surface.Rect(392 + i * 2, Py(40 - i), HullRight(40 - i) - 392 - i * 2, 1, i == 8 ? SteelLight : Steel);
+        for (int i = 0; i < 9; i++) Surface.Rect(392 + _extra + i * 2, Py(40 - i), HullRight(40 - i) - 392 - _extra - i * 2, 1, i == 8 ? SteelLight : Steel);
         for (int x = 46; x < 96; x += 6) Surface.Rect(x, Py(36), 1, 5, SteelDark);
         Surface.Rect(46, Py(36), 49, 1, SteelDark);
-        // Screw and rudder.
-        Surface.Rect(30, Py(92), 7, 2, Brass);
-        Surface.Rect(28, Py(88), 2, 10, Brass);
-        Surface.Rect(20, Py(84), 4, 17, SteelDark);
+        // Rudder, and the ensign on its staff.
+        Surface.Rect(24, Py(88), 4, 19, SteelDark);
+        Surface.Rect(43, Py(10), 1, 31, Ink);
         // Anchor on the bow.
+        Surface.OriginX = _shipOrigin + _extra;
         Surface.Rect(424, Py(46), 1, 8, Ink);
         Surface.Rect(421, Py(53), 7, 1, Ink);
         Surface.Set(421, Py(52), Ink);
         Surface.Set(427, Py(52), Ink);
+        Surface.OriginX = _shipOrigin;
+    }
+
+    /// <summary>The drive: from the gear case under the engines, along the keel and out to the screw.</summary>
+    private void Shaft(Session s)
+    {
+        double turn = s.Clock * s.Ship.Speed * 0.9;
+        int gear = _ship[SectionId.Engines].Left + 6, y = Py(101);
+        Surface.Rect(40, y - 1, gear - 36, 4, Ink);
+        Surface.Rect(40, y, gear - 36, 2, Brass);
+        // Light running along the shaft shows it turning.
+        for (int x = 42 + (int)(turn * 4) % 12; x < gear; x += 12) Surface.Rect(x, y, 4, 1, Paper);
+        for (int x = 60; x < gear - 8; x += 40) Surface.Rect(x, y - 2, 4, 6, SteelDark);
+        // Gear case, from the crankshaft down through the engine room floor.
+        Surface.Rect(gear - 5, Py(84), 11, 21, Ink);
+        Surface.Rect(gear - 4, Py(85), 9, 19, SteelDark);
+        Surface.Disc(gear, Py(89), 3, Brass);
+        Surface.Disc(gear, Py(99), 4, Brass);
+        Surface.Line(gear, Py(89), gear + Math.Cos(turn) * 3, Py(89) + Math.Sin(turn) * 3, Ink);
+        Surface.Line(gear, Py(99), gear - Math.Cos(turn) * 4, Py(99) + Math.Sin(turn) * 4, Ink);
+        // The screw, seen from the side: its blades shorten and lengthen as it spins.
+        int blade = 2 + (int)Math.Round(Math.Abs(Math.Cos(turn)) * 5);
+        Surface.Rect(37, y - 1, 4, 4, Brass);
+        Surface.Rect(36, y - blade, 3, blade * 2 + 2, Brass);
+        Surface.Rect(36, y - blade, 1, blade * 2 + 2, Paper);
+    }
+
+    private void Ensign(Session s)
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            int wave = (int)Math.Round(Math.Sin(i * 0.8 - s.Clock * 5));
+            Surface.Rect(42 - i, Py(11) + wave, 1, 7, i is 4 or 5 ? White : Red);
+            Surface.Set(42 - i, Py(14) + wave, White);
+        }
     }
 
     private void Superstructure(Session s)
     {
         // Funnel over the engine room.
-        Surface.Rect(91, Py(8), 18, 33, Ink);
-        Surface.Rect(92, Py(9), 16, 32, SteelDark);
-        Surface.Rect(92, Py(9), 5, 32, Steel);
-        Surface.Rect(92, Py(13), 16, 5, Red);
-        Surface.Rect(90, Py(7), 20, 2, Ink);
+        Surface.OriginX = _shipOrigin + _ship[SectionId.Engines].Left - 168;
+        Surface.Rect(195, Py(8), 18, 33, Ink);
+        Surface.Rect(196, Py(9), 16, 32, SteelDark);
+        Surface.Rect(196, Py(9), 5, 32, Steel);
+        Surface.Rect(196, Py(13), 16, 5, Red);
+        Surface.Rect(194, Py(7), 20, 2, Ink);
         bool steaming = s.DockedAt == null && s.Ship.Speed > 0.5;
         for (int i = 0; i < (steaming ? 7 : 2); i++)
         {
             double t = (s.Clock * 0.7 + i * 0.37) % 2.6;
-            if (t * 9 < 6) Surface.Disc(99 - t * (steaming ? 15 : 4), Py(4) - t * 2, 1.5 + t * 1.6, t < 1 ? C(0x707A7E) : C(0xA9B4B4));
+            if (t * 9 < 6) Surface.Disc(203 - t * (steaming ? 15 : 4), Py(4) - t * 2, 1.5 + t * 1.6, t < 1 ? C(0x707A7E) : C(0xA9B4B4));
         }
         // Bridge tower. The wheelhouse is open to view.
-        Surface.Rect(224, Py(26), 43, 16, Ink);
-        Surface.Rect(225, Py(26), 41, 15, SteelLight);
-        for (int x = 229; x < 264; x += 8) { Surface.Rect(x, Py(32), 4, 4, Ink); Surface.Rect(x + 1, Py(33), 2, 2, Shallow); }
-        Surface.Rect(220, Py(5), 51, 22, Ink);
-        Surface.Rect(221, Py(8), 49, 18, C(0xC9B88E));
-        Surface.Rect(221, Py(6), 49, 2, White);
-        Surface.Rect(221, Py(10), 1, 8, Foam);
-        Surface.Rect(269, Py(10), 1, 8, Foam);
-        Surface.Rect(263, Py(17), 4, 9, C(0x6B4528));
-        Surface.Ring(262, Py(17), 3, Brass, 16);
-        Surface.Rect(226, Py(19), 9, 7, C(0x6B4528));
-        Surface.Rect(227, Py(18), 7, 1, Paper);
-        // Mast and ensign.
-        Surface.Rect(233, Py(0) - 11, 1, 16, Ink);
-        Surface.Rect(229, Py(0) - 2, 9, 1, Ink);
-        if (s.DockedAt != null || !s.Sunk)
-            for (int i = 0; i < 12; i++)
+        bool castle = _ship.HasCastle;
+        int rise = _ship.Rise, more = castle ? 18 : 0;
+        Surface.OriginX = _shipOrigin + _ship[SectionId.Bridge].Left - 238;
+        Surface.Rect(240, Py(26 - rise), 43 + more, 16 + rise, Ink);
+        Surface.Rect(241, Py(26 - rise), 41 + more, 15 + rise, SteelLight);
+        for (int row = 0; row < (castle ? 2 : 1); row++)
+            for (int x = 245; x < 280 + more; x += 8)
             {
-                int wave = (int)Math.Round(Math.Sin(i * 0.8 - s.Clock * 5));
-                Surface.Rect(232 - i, Py(0) - 11 + wave, 1, 7, i is 4 or 5 ? White : Red);
-                Surface.Set(232 - i, Py(0) - 8 + wave, White);
+                Surface.Rect(x, Py(32 - row * 14), 4, 4, Ink);
+                Surface.Rect(x + 1, Py(33 - row * 14), 2, 2, Shallow);
             }
+        if (castle) Surface.Rect(239, Py(27), 45 + more, 2, Steel);
+        Surface.Rect(236, Py(5 - rise), 51 + more, 22, Ink);
+        Surface.Rect(237, Py(8 - rise), 49 + more, 18, C(0xC9B88E));
+        Surface.Rect(237, Py(6 - rise), 49 + more, 2, White);
+        Surface.Rect(237, Py(10 - rise), 1, 8, Foam);
+        Surface.Rect(285 + more, Py(10 - rise), 1, 8, Foam);
+        Surface.Rect(279 + more, Py(17 - rise), 4, 9, C(0x6B4528));
+        Surface.Ring(278 + more, Py(17 - rise), 3, Brass, 16);
+        Surface.Rect(242, Py(19 - rise), 9, 7, C(0x6B4528));
+        Surface.Rect(243, Py(18 - rise), 7, 1, Paper);
+        if (castle)
+        {
+            // Rangefinder on the roof.
+            Surface.Rect(266, Py(-12), 8, 4, Ink);
+            Surface.Rect(256, Py(-12), 28, 2, SteelDark);
+            Surface.Rect(255, Py(-12), 2, 3, Ink);
+            Surface.Rect(283, Py(-12), 2, 3, Ink);
+        }
+        else
+        {
+            Surface.Rect(249, Py(-10), 1, 15, Ink);
+            Surface.Rect(245, Py(-2), 9, 1, Ink);
+        }
+        Surface.OriginX = _shipOrigin;
     }
 
     private void Interior(Section section, Session s)
     {
         int room = section.Id switch
         {
-            SectionId.Engines => C(0x3B4448), SectionId.Bunks => C(0x5B6E7D), SectionId.Canteen => C(0xB9A274),
-            SectionId.Bow => C(0x54483A), SectionId.Bridge => C(0x65757A), _ => C(0x4D565A),
+            SectionId.Engines => C(0x3B4448), SectionId.Bunks or SectionId.BunkRoom => C(0x5B6E7D), SectionId.Canteen => C(0xB9A274),
+            SectionId.Bow or SectionId.Stern => C(0x54483A), SectionId.Bridge or SectionId.Castle => C(0x65757A), _ => C(0x4D565A),
         };
         int l = section.Left, w = section.Right - section.Left;
         for (int y = 45; y < 99; y++)
@@ -631,114 +710,128 @@ public sealed class Painter
         }
         for (int f = Deck.LoaderFloor; f <= Deck.PowderFloor; f++)
         {
-            int y = (int)Deck.YOf(f);
+            int y = (int)_ship.YOf(f);
             Surface.Rect(l, Py(y), Math.Min(l + w, HullRight(y) - 3) - l, 1, Ink);
         }
         // Bulkhead with a doorway on every deck.
-        if (section.Id != SectionId.Engines)
-            for (int f = Deck.LoaderFloor; f <= Deck.PowderFloor; f++) Surface.Rect(l - 1, Py(Deck.YOf(f) - 17), 2, 4, Ink);
+        if (section.Id != SectionId.Stern)
+            for (int f = Deck.LoaderFloor; f <= Deck.PowderFloor; f++) Surface.Rect(l - 1, Py(_ship.YOf(f) - 17), 2, 4, Ink);
 
-        int F(int floor) => Py(Deck.YOf(floor));
+        int F(int floor) => Py(_ship.YOf(floor));
+        // Each room is drawn at its first place in the ship, then moved to where it is now.
+        Surface.OriginX = _shipOrigin + section.Left - section.Id switch
+        {
+            SectionId.Engines => 168, SectionId.Bridge or SectionId.Castle => 238, SectionId.Canteen => 334, SectionId.Bow => 384, _ => section.Left,
+        };
         switch (section.Id)
         {
             case SectionId.Engines: Engines(s, F(1), F(3)); break;
-            case SectionId.Bunks:
+            case SectionId.Bunks or SectionId.BunkRoom:
                 for (int i = 0; i < 12; i++)
-                {
-                    int x = (int)Crew.BunkX(i) - 4, y = F(Deck.LoaderFloor + i % 3);
-                    Surface.Rect(x, y - 4, 9, 1, C(0x6B4528));
-                    Surface.Rect(x, y - 6, 9, 2, C(0xC9D2CE));
-                    Surface.Rect(x, y - 7, 2, 2, White);
-                }
+                    for (int level = 0; level < (section.Id == SectionId.BunkRoom ? 2 : 1); level++)
+                    {
+                        int x = l + 5 + i / 3 * 10, y = F(Deck.LoaderFloor + i % 3) - level * 7;
+                        Surface.Rect(x, y - 4, 9, 1, C(0x6B4528));
+                        Surface.Rect(x, y - 6, 9, 2, C(0xC9D2CE));
+                        Surface.Rect(x, y - 7, 2, 2, White);
+                        if (level == 1) { Surface.Rect(x, y - 4, 1, 11, C(0x6B4528)); Surface.Rect(x + 8, y - 4, 1, 11, C(0x6B4528)); }
+                    }
                 break;
             case SectionId.Canteen:
                 for (int i = 0; i < 2; i++)
                 {
-                    int x = 326 + i * 18;
+                    int x = 342 + i * 18;
                     Surface.Rect(x, F(1) - 6, 12, 1, C(0x6B4528));
                     Surface.Rect(x + 5, F(1) - 5, 2, 5, C(0x6B4528));
                     Surface.Rect(x + 2, F(1) - 7, 3, 1, White);
                     Surface.Rect(x + 8, F(1) - 8, 2, 2, Red);
                 }
-                Surface.Rect(326, F(2) - 9, 12, 9, SteelDark);
-                Surface.Rect(328, F(2) - 5, 8, 3, (int)(s.Clock * 4) % 2 == 0 ? Red : Yellow);
-                Surface.Rect(329, F(2) - 12, 6, 3, Ink);
+                Surface.Rect(342, F(2) - 9, 12, 9, SteelDark);
+                Surface.Rect(344, F(2) - 5, 8, 3, (int)(s.Clock * 4) % 2 == 0 ? Red : Yellow);
+                Surface.Rect(345, F(2) - 12, 6, 3, Ink);
                 for (int i = 0; i < (int)Math.Ceiling(s.Ship.Food / 6); i++)
                 {
-                    int x = 322 + i % 5 * 8, y = F(3) - 7 - i / 5 * 7;
+                    int x = 338 + i % 5 * 8, y = F(3) - 7 - i / 5 * 7;
                     Surface.Rect(x, y, 7, 7, i % 3 == 0 ? C(0xC9A265) : C(0x8A5E36));
                     Surface.Rect(x + 1, y + 2, 5, 1, C(0x5B3B22));
                 }
                 break;
-            case SectionId.Bridge:
-                Surface.Rect(226, F(1) - 11, 12, 8, C(0x2D3B40));
-                Surface.Rect(228, F(1) - 9, 3, 3, Yellow);
-                Surface.Rect(233, F(1) - 9, 3, 3, Red);
-                Surface.Rect(252, F(2) - 10, 12, 10, C(0x6B4528));
-                for (int i = 0; i < 3; i++) Surface.Rect(253, F(2) - 8 + i * 3, 10, 1, Paper);
-                Surface.Rect(226, F(3) - 8, 10, 8, SteelDark);
+            case SectionId.Bridge or SectionId.Castle:
+                Surface.Rect(242, F(1) - 11, 12, 8, C(0x2D3B40));
+                Surface.Rect(244, F(1) - 9, 3, 3, Yellow);
+                Surface.Rect(249, F(1) - 9, 3, 3, Red);
+                Surface.Rect(268, F(2) - 10, 12, 10, C(0x6B4528));
+                for (int i = 0; i < 3; i++) Surface.Rect(269, F(2) - 8 + i * 3, 10, 1, Paper);
+                Surface.Rect(242, F(3) - 8, 10, 8, SteelDark);
                 break;
             case SectionId.Bow:
                 int load = s.Ship.CargoCount, size = Math.Max(1, (int)Math.Ceiling(s.Ship.HoldSize / 18.0));
                 for (int i = 0; i < Math.Min(18, (load + size - 1) / size); i++)
                 {
-                    int floor = 3 - i / 6, x = 376 + i % 6 * 8 - (floor == 3 ? 2 : 0), y = F(floor) - 8;
-                    if (x + 8 > HullRight(Deck.YOf(floor)) - 4) continue;
+                    int floor = 3 - i / 6, x = 390 + i % 6 * 8 - (floor == 3 ? 2 : 0), y = F(floor) - 8;
+                    if (x + 8 + _extra > HullRight(_ship.YOf(floor)) - 4) continue;
                     Surface.Rect(x, y, 7, 8, C(0x9A7142));
                     Surface.Frame(x, y, 7, 8, C(0x5B3B22));
                 }
                 for (int y = F(1) - 14; y < F(1); y += 2) Surface.Rect(424 + (y & 2) / 2, y, 1, 2, SteelLight);
                 break;
         }
+        Surface.OriginX = _shipOrigin;
     }
 
     private void Engines(Session s, int deck, int floor)
     {
         // Boiler on the upper decks, reciprocating engine below.
-        Surface.Rect(50, deck - 13, 46, 13, C(0x6A4A3A));
-        Surface.Rect(50, deck - 13, 46, 3, C(0x8B6650));
+        Surface.Rect(174, deck - 13, 46, 13, C(0x6A4A3A));
+        Surface.Rect(174, deck - 13, 46, 3, C(0x8B6650));
         for (int i = 0; i < 3; i++)
         {
-            Surface.Rect(54 + i * 14, deck - 7, 9, 6, Ink);
-            if (s.DockedAt == null) Surface.Rect(55 + i * 14, deck - 5, 7, 3, ((int)(s.Clock * 6) + i) % 3 == 0 ? Yellow : Red);
+            Surface.Rect(178 + i * 14, deck - 7, 9, 6, Ink);
+            if (s.DockedAt == null) Surface.Rect(179 + i * 14, deck - 5, 7, 3, ((int)(s.Clock * 6) + i) % 3 == 0 ? Yellow : Red);
         }
         double turn = s.Clock * s.Ship.Speed * 0.9;
         for (int i = 0; i < 3; i++)
         {
-            int x = 52 + i * 16, stroke = (int)Math.Round(Math.Sin(turn + i * 2.1) * 3);
-            int mid = Py(Deck.YOf(Deck.ShellFloor));
+            int x = 175 + i * 16, stroke = (int)Math.Round(Math.Sin(turn + i * 2.1) * 3);
+            int mid = Py(_ship.YOf(Deck.ShellFloor));
             Surface.Rect(x, mid - 13, 10, 8, SteelDark);
             Surface.Rect(x, mid - 13, 10, 2, Steel);
             Surface.Rect(x + 4, mid - 5 + stroke, 2, 4, SteelLight);
         }
-        Surface.Rect(44, floor - 13, 66, 2, Brass);
-        for (int i = 0; i < 3; i++) Surface.Disc(54 + i * 14, floor - 12 + Math.Sin(turn + i * 2.1) * 2, 2, SteelLight);
+        Surface.Rect(168, floor - 13, 54, 2, Brass);
+        for (int i = 0; i < 3; i++) Surface.Disc(178 + i * 14, floor - 12 + Math.Sin(turn + i * 2.1) * 2, 2, SteelLight);
         int fuel = (int)Math.Ceiling(s.Ship.Fuel / 100 * 14);
-        Surface.Rect(104, floor - 16, 8, 16, Ink);
-        Surface.Rect(105, floor - 15, 6, 14, C(0x2B3438));
-        Surface.Rect(105, floor - 1 - fuel, 6, fuel, s.Ship.Fuel < 20 ? Red : C(0xB97B2C));
+        Surface.Rect(221, floor - 16, 8, 16, Ink);
+        Surface.Rect(222, floor - 15, 6, 14, C(0x2B3438));
+        Surface.Rect(222, floor - 1 - fuel, 6, fuel, s.Ship.Fuel < 20 ? Red : C(0xB97B2C));
     }
 
     private void Stack(Gun gun, Ship ship)
     {
-        var section = ship[gun.Section];
-        bool fore = gun == ship.Fore;
+        var section = gun.Room;
+        bool fore = gun.IsFore;
+        int up = gun.IsUpper ? 10 : 0;
         int mid = (int)section.Middle, dir = fore ? 1 : -1;
         int kick = (int)Math.Round(gun.Recoil * 5);
         // Turret, barbette and barrel.
         int muzzle = mid + dir * (14 - kick);
-        int from = Math.Min(muzzle, muzzle + dir * 30), y = Py(31);
+        int from = Math.Min(muzzle, muzzle + dir * 30), y = Py(31 - up);
         Surface.Rect(from - 1, y, 32, 5, Ink);
         Surface.Rect(from, y + 1, 30, 3, SteelLight);
         Surface.Rect(from, y + 3, 30, 1, SteelDark);
-        Surface.Rect(mid - 15, Py(27), 30, 14, Ink);
-        Surface.Rect(mid - 14, Py(28), 28, 13, Steel);
-        Surface.Rect(mid - 14, Py(28), 28, 3, SteelLight);
-        Surface.Rect(mid - 4, Py(33), 8, 2, Ink);
+        if (up > 0)
+        {
+            Surface.Rect(mid - 11, Py(41 - up), 22, up, Ink);
+            Surface.Rect(mid - 10, Py(41 - up), 20, up, SteelDark);
+        }
+        Surface.Rect(mid - 15, Py(27 - up), 30, 14, Ink);
+        Surface.Rect(mid - 14, Py(28 - up), 28, 13, Steel);
+        Surface.Rect(mid - 14, Py(28 - up), 28, 3, SteelLight);
+        Surface.Rect(mid - 4, Py(33 - up), 8, 2, Ink);
         if (gun.Recoil > 0.5) { Surface.Disc(muzzle + dir * 34, y + 2, 6, Yellow); Surface.Disc(muzzle + dir * 33, y + 2, 3, White); }
 
         // Loader: hoist, breech and the two ready racks.
-        int loader = Py(Deck.YOf(Deck.LoaderFloor));
+        int loader = Py(_ship.YOf(Deck.LoaderFloor));
         Surface.Rect(mid - 3, Py(44), 6, 10, SteelDark);
         Surface.Rect(mid - 2, Py(45), 4, 8, gun.Loaded ? Yellow : gun.Ramming > 0 && (int)(gun.Ramming * 6) % 2 == 0 ? Brass : Ink);
         for (int i = 0; i < Gun.RackSize; i++)
@@ -746,9 +839,9 @@ public sealed class Painter
             if (i < gun.ShellsUp) ShellAt(mid - 20 + i * 4, loader - 7); else Surface.Rect(mid - 20 + i * 4, loader - 1, 3, 1, Brass);
             if (i < gun.PowderUp) BagAt(mid + 12 + i * 5, loader - 4); else Surface.Rect(mid + 12 + i * 5, loader - 1, 4, 1, Brass);
         }
-        // Each magazine shows half of the ship's stock.
-        int shells = (ship.Shells + (fore ? 1 : 0)) / 2, bags = (ship.Powder + (fore ? 1 : 0)) / 2;
-        int shellDeck = Py(Deck.YOf(Deck.ShellFloor)), powderDeck = Py(Deck.YOf(Deck.PowderFloor));
+        // The magazines share the ship's stock.
+        int shells = (int)Math.Ceiling(ship.Shells / (double)ship.Guns.Length), bags = (int)Math.Ceiling(ship.Powder / (double)ship.Guns.Length);
+        int shellDeck = Py(_ship.YOf(Deck.ShellFloor)), powderDeck = Py(_ship.YOf(Deck.PowderFloor));
         int left = fore ? section.Left + 21 : section.Left + 9;
         for (int i = 0; i < Math.Min(14, (shells + 1) / 2); i++) ShellAt(left + i % 7 * 3, shellDeck - 7 - i / 7 * 8);
         for (int i = 0; i < Math.Min(15, (bags + 1) / 2); i++) BagAt(left + i % 5 * 5, powderDeck - 4 - i / 5 * 4);
@@ -769,7 +862,7 @@ public sealed class Painter
 
     private void DrawSailor(Sailor h, Session s)
     {
-        int x = (int)Math.Round(h.X), y = Py(Deck.YOf(h.Floor));
+        int x = (int)Math.Round(h.X), y = Py(_ship.YOf(h.Floor));
         int skin = C(0xE3B58F), coat = h.Role switch
         {
             Role.Captain => C(0x1F2F4A), Role.Engineer => C(0xC9772B), Role.Cook => White, _ => Blue,
@@ -777,6 +870,7 @@ public sealed class Painter
         if (!h.Fit) coat = Surface.Mix(coat, Red, 0.5);
         if (h.Duty is Duty.Sleeping or Duty.Sickbay && !h.Moving)
         {
+            if (_ship.Berth(h.Bunk).Upper) y -= 7;
             Surface.Rect(x - 2, y - 7, 7, 2, coat);
             Surface.Rect(x - 4, y - 8, 2, 2, skin);
             if ((int)(s.Clock * 1.5 + h.Bunk) % 3 == 0) Surface.Text(x - 1, y - 14, h.Fit ? "Z" : "+", h.Fit ? White : Red);
@@ -801,7 +895,7 @@ public sealed class Painter
         int fires = section.Hp < 0.25 ? 4 : section.Hp < 0.45 ? 2 : 1;
         for (int i = 0; i < fires; i++)
         {
-            int x = section.Left + 8 + i * (section.Right - section.Left - 14) / 4, y = Py(Deck.YOf(1 + i % 3));
+            int x = section.Left + 8 + i * (section.Right - section.Left - 14) / 4, y = Py(_ship.YOf(1 + i % 3));
             int h = 4 + (int)(s.Clock * 7 + i * 3) % 3;
             Surface.Rect(x, y - h, 4, h, Red);
             Surface.Rect(x + 1, y - h + 2, 2, h - 2, Yellow);

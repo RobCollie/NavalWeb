@@ -29,15 +29,16 @@ dotnet test tests/NavalWeb.Game.Tests
 | `plot 045 4000 090 2500` | Follow legs of bearing and metres |
 | `zoom out`, `zoom in` | Show more or less of the chart. The mouse wheel works too |
 | `drop anchor`, `weigh anchor` | Hold position, or get under way |
-| `fire fore 120 4000` | Fire `fore`, `aft` or `all` on a bearing and range |
-| `solve B` | Get a firing solution on contact B, ready to send |
+| `fire fore b`, `fire aft b`, `fire all b` | Give guns a target: a contact's letter, or a fort's name. They keep firing while they can reach and bear |
+| `hold fire` | Stop the guns |
 | `ship`, `chart` | Open the ship view at sea, or go back to the full chart |
 | `action stations`, `stand down` | Keep all hands at their posts, or let them eat and sleep |
 | `buy 10 shells`, `sell 5 grain`, `repair`, `upgrade guns` | Harbour business |
+| `build fore gun`, `build aft gun`, `build castle`, `build bunk room` | Add a compartment. The ship grows longer |
 
-Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another. `fire` offers a firing solution on every ship in sight, and its last sighting, and a name works in place of the numbers: `fire aft b`, `course ravnsholm`.
+Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another.
 
-You can also aim by hand, with a mouse or a finger. Press on our ship and yellow marks show where a shell would meet each enemy. Drag to one and let go to fire.
+Guns fire in salvos that scatter, more so at long range. Neither gun can fire through the bridge, so the course you steer decides which of them can shoot. You can also press on our ship, drag to an enemy and let go to put both guns on it.
 
 Type `help` in the game for the full list. The game saves in the browser when you dock or trade.
 

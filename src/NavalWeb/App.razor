@@ -69,7 +69,12 @@
         <section class="paper" aria-label="@(g.DockedAt == null ? "Chart table" : "Market")">
                 @if (g.DockedAt is { } port)
                 {
-                    <h2>@port.Name market</h2>
+                    <div class="tabs">
+                        <button type="button" aria-pressed="@(_yard ? "false" : "true")" @onclick="() => _yard = false">@port.Name market</button>
+                        <button type="button" aria-pressed="@(_yard ? "true" : "false")" @onclick="() => _yard = true">Shipyard</button>
+                    </div>
+                    @if (!_yard)
+                    {
                     <table>
                         <thead><tr><th>Goods</th><th>Buy</th><th>Sell</th><th>Hold</th></tr></thead>
                         <tbody>
@@ -84,15 +89,48 @@
                         </tbody>
                     </table>
                     <p>Hold @g.Ship.CargoCount of @g.Ship.HoldSize. Repairs @g.RepairCost crowns.</p>
-                    <h2>Shipyard</h2>
+                    }
+                    else
+                    {
+                    <h2>Compartments</h2>
+                    @foreach (var c in Ship.Yard)
+                    {
+                        string build = $"build {c.Name}";
+                        <div class="job">
+                            <span><b>@c.Name</b><br />@c.Note</span>
+                            @if (g.Ship.Has(c.Name))
+                            {
+                                <em>built</em>
+                            }
+                            else
+                            {
+                                <button type="button" class="aim" disabled="@(g.Ship.Money < c.Price)" @onclick="() => Give(build)">@c.Price</button>
+                            }
+                        </div>
+                    }
+                    <h2>Upgrades</h2>
                     <table>
                         <tbody>
                             @for (int i = 0; i < Ship.UpgradeNames.Length; i++)
                             {
-                                <tr><td>@Ship.UpgradeNames[i]</td><td>level @g.Ship.Upgrades[i]</td><td>@(g.Ship.Upgrades[i] >= Ship.MaxUpgrade ? "best" : g.Ship.UpgradeCost(i).ToString())</td></tr>
+                                string upgrade = $"upgrade {Ship.UpgradeNames[i]}";
+                                <tr>
+                                    <td>@Ship.UpgradeNames[i]</td><td>level @g.Ship.Upgrades[i]</td>
+                                    <td>
+                                        @if (g.Ship.Upgrades[i] >= Ship.MaxUpgrade)
+                                        {
+                                            <text>best</text>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="aim" disabled="@(g.Ship.Money < g.Ship.UpgradeCost(i))" @onclick="() => Give(upgrade)">@g.Ship.UpgradeCost(i)</button>
+                                        }
+                                    </td>
+                                </tr>
                             }
                         </tbody>
                     </table>
+                    }
                 }
                 else
                 {
@@ -104,27 +142,26 @@
                     else
                     {
                         <table>
-                            <thead><tr><th>Contact</th><th>Bearing</th><th>Range</th><th>Course</th><th>Knots</th></tr></thead>
+                            <thead><tr><th>Contact</th><th>Bearing</th><th>Range</th><th colspan="2">Guns</th></tr></thead>
                             <tbody>
                                 @foreach (var e in g.Contacts)
                                 {
-                                    string solve = $"solve {e.Tag}";
-                                    <tr><td><button type="button" class="aim" title="Firing solution on @e.Title" @onclick="() => Give(solve)">@e.Tag @e.Type.Name</button></td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td><td>@Nav.Deg(e.Heading)</td><td>@e.Speed.ToString("0")</td></tr>
+                                    <tr><td>@e.Tag @e.Type.Name</td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td>@GunButtons(g, e)</tr>
                                 }
                             </tbody>
                         </table>
                     }
                     <h2>Chart marks</h2>
                     <table>
-                        <thead><tr><th>Place</th><th>Bearing</th><th>Range</th></tr></thead>
+                        <thead><tr><th>Place</th><th>Bearing</th><th>Range</th><th colspan="2"></th></tr></thead>
                         <tbody>
                             @foreach (var p in g.World.Ports.Where(p => p.Known))
                             {
-                                <tr><td>@p.Name</td><td>@Bearing(g, p.X, p.Y)</td><td>@Range(g, p.X, p.Y)</td></tr>
+                                <tr><td>@p.Name</td><td>@Bearing(g, p.X, p.Y)</td><td>@Range(g, p.X, p.Y)</td><td colspan="2"></td></tr>
                             }
                             @foreach (var f in g.World.Forts.Where(f => f.Known && f.Alive))
                             {
-                                <tr class="foe"><td>@f.Name</td><td>@Bearing(g, f.X, f.Y)</td><td>@Range(g, f.X, f.Y)</td></tr>
+                                <tr class="foe"><td>@f.Name</td><td>@Bearing(g, f.X, f.Y)</td><td>@Range(g, f.X, f.Y)</td>@GunButtons(g, f)</tr>
                             }
                         </tbody>
                     </table>
@@ -140,6 +177,14 @@
                     }
                 </dl>
             <p><b>@g.Ship.Money</b> crowns</p>
+            @if (g.DockedAt == null)
+            {
+                @foreach (var side in g.Ship.Guns.GroupBy(x => x.Side))
+                {
+                    bool stuck = side.All(x => x.State is GunState.CannotBear or GunState.Disabled or GunState.OutOfReach);
+                    <p class="gun @(stuck ? "stuck" : "")">@GunLine(side.ToList())</p>
+                }
+            }
             <p class="hands">@Hands(g)</p>
         </section>
 
@@ -162,7 +207,8 @@
     private Session? _game;
     private View _view = View.Fit(1280, 720, 1);
     private string _text = "", _cursor = "";
-    private bool _pressed;
+    private bool _pressed, _yard, _sliding;
+    private double _slideFrom;
     private int _recall, _logged, _pick = -1;
     private List<Suggestion> _offers = [];
 
@@ -187,7 +233,7 @@
     {
         null => "",
         { DockedAt: not null } => "leave harbour",
-        { InDanger: true } => "fire fore 120 4000",
+        { InDanger: true } => "fire fore b",
         _ => "plot 045 4000 090 2500",
     };
 
@@ -241,7 +287,17 @@
         double[] p = Browser.ReadPointer();
         int state = (int)p[0];
         var (x, y) = _painter.ToWorld(p[1] / _view.PixelSize, p[2] / _view.PixelSize);
-        if (state == 1 && !g.Aiming && !_pressed)
+        // A long ship can be slid along her berth, to bring her ends out from behind the panels.
+        bool canSlide = _painter.CanPan(g) && _painter.OverPanel(p[2] / _view.PixelSize);
+        if (state == 1 && !_pressed && canSlide) (_sliding, _slideFrom) = (true, p[3]);
+        if (state != 1) _sliding = false;
+        if (_sliding)
+        {
+            int slide = (int)((p[1] - _slideFrom) / _view.PixelSize);
+            _painter.Pan(slide);
+            _slideFrom += slide * _view.PixelSize;
+        }
+        if (state == 1 && !g.Aiming && !_pressed && !_sliding)
         {
             var (fromX, fromY) = _painter.ToWorld(p[3] / _view.PixelSize, p[4] / _view.PixelSize);
             g.StartAim(fromX, fromY);
@@ -253,8 +309,11 @@
             if (state == 2) { g.ReleaseAim(); Refresh(); }
             else if (state != 1) g.CancelAim();
         }
-        if (p[5] != 0) g.ZoomBy((int)p[5]);
-        string cursor = g.Aiming ? "crosshair" : state == 0 && g.OverShip(x, y) ? "grab" : "default";
+        if (p[5] != 0)
+        {
+            if (canSlide) _painter.Pan((int)p[5] * -40); else if (g.DockedAt == null) g.ZoomBy((int)p[5]);
+        }
+        string cursor = _sliding ? "grabbing" : canSlide ? "ew-resize" : g.Aiming ? "crosshair" : state == 0 && g.OverShip(x, y) ? "grab" : "default";
         if (cursor == _cursor) return;
         _cursor = cursor;
         Browser.SetCursor(cursor);
@@ -299,11 +358,6 @@
     {
         if (_game is not { } g || !OperatingSystem.IsBrowser()) return;
         g.Order(order);
-        if (g.Draft is { } draft)
-        {
-            _text = draft;
-            CloseOffers();
-        }
         if (g.NewGameRequested)
         {
             _game = g = NewSession();
@@ -361,7 +415,8 @@
         list.Add(g.Ship.Anchored ? "weigh anchor" : "drop anchor");
         if (!g.Ship.Anchored) list.Add(g.Ship.OrderedSpeed > 0 ? "stop" : "ahead full");
         list.Add(g.Crew.ActionStations ? "stand down" : "action stations");
-        if (g.Contacts.FirstOrDefault() is { } near) list.Add($"firing solution {near.Tag}");
+        if (g.Contacts.FirstOrDefault() is { } near && g.Ship.Guns.Any(x => x.Target != near)) list.Add($"fire all {near.Tag}");
+        if (g.Ship.Guns.Any(x => x.Target != null)) list.Add("hold fire");
         list.Add(g.ShipView ? "chart view" : "ship view");
         list.Add(g.Paused ? "resume" : "pause");
         list.Add("help");
@@ -370,9 +425,33 @@
 
     private static IEnumerable<(string, double, int)> Gauges(Ship s) =>
     [
-        ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, Ship.MaxFood),
-        ("Shells", s.Shells, Ship.MaxAmmo), ("Powder", s.Powder, Ship.MaxAmmo),
+        ("Hull", s.Hull, 100), ("Fuel", s.Fuel, Ship.MaxFuel), ("Food", s.Food, s.MaxFood),
+        ("Shells", s.Shells, s.MaxAmmo), ("Powder", s.Powder, s.MaxAmmo),
     ];
+
+    /// <summary>Two switches that put the fore or aft gun on a target, or take it off.</summary>
+    private RenderFragment GunButtons(Session g, Target t) => @<text>
+        @foreach (var side in g.Ship.Guns.GroupBy(x => x.Side))
+        {
+            bool on = side.All(x => x.Target == t);
+            string order = on ? $"hold fire {side.Key}" : $"fire {side.Key} {t.Call.ToLowerInvariant()}";
+            <td><button type="button" class="aim" aria-pressed="@(on ? "true" : "false")" @onclick="() => Give(order)">@side.Key</button></td>
+        }
+    </text>;
+
+    /// <summary>One line for the guns on a side. They are given targets together.</summary>
+    private static string GunLine(List<Gun> guns)
+    {
+        string name = guns.Count > 1 ? guns[0].Side + " guns" : guns[0].Side + " gun";
+        var gun = guns.FirstOrDefault(g => g.State == GunState.Engaging) ?? guns[0];
+        int loaded = guns.Count(g => g.Loaded);
+        string loading = loaded == guns.Count ? "loaded" : loaded == 0 ? "loading" : $"{loaded} of {guns.Count} loaded";
+        return gun.Target is not { } t ? $"{name}: {loading}" : $"{name} on {t.Call}: " + gun.State switch
+        {
+            GunState.Engaging => "firing", GunState.CannotBear => "cannot bear", GunState.OutOfReach => "out of reach",
+            GunState.Disabled => "out of action", _ => "waiting",
+        };
+    }
 
     /// <summary>One line on the crew, for when the full list is out of sight.</summary>
     private static string Hands(Session g)

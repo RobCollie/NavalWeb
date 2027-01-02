@@ -3,24 +3,21 @@ using System.Text.Json.Serialization;
 
 namespace NavalWeb.Game;
 
-public sealed record EnemyClass(string Name, double Hp, double Knots, double Range, double Damage, double Reload, int Bounty, int Length);
+public sealed record EnemyClass(string Name, double Hp, double Knots, double Range, int Shells, double Damage, double Reload, int Bounty, int Length);
 
-public sealed class Enemy(EnemyClass type, string name, char tag)
+public sealed class Enemy(EnemyClass type, string name, char tag) : Target(type.Hp)
 {
     public EnemyClass Type { get; } = type;
     public string Name { get; } = name;
     public char Tag { get; } = tag;
-    public double X, Y, Heading, Speed, Hp = type.Hp, Reload = type.Reload, GoalX, GoalY, AvoidTimer;
+    public double Heading, Speed, Reload = type.Reload, GoalX, GoalY, AvoidTimer;
     public bool Sighted;
     /// <summary>Where the lookout last saw this ship, and when.</summary>
     public double SeenX, SeenY, SeenAt = double.NegativeInfinity;
-    public string Title => $"{Type.Name} {Name}";
-}
-
-public sealed class Shot
-{
-    public double X, Y, FromX, FromY, ToX, ToY, Age, Flight, Damage;
-    public bool Ours;
+    public override string Title => $"{Type.Name} {Name}";
+    public override string Call => Tag.ToString();
+    public override string[] Names => [Name.ToLowerInvariant(), .. Name.ToLowerInvariant().Split(' '), Type.Name];
+    public override double Size => Type.Length * 0.15;
 }
 
 public sealed class Effect
@@ -46,6 +43,7 @@ public sealed class SaveData
     public int[] Cargo { get; set; } = [];
     public int[] Upgrades { get; set; } = [];
     public double[] Sections { get; set; } = [];
+    public string[] Built { get; set; } = [];
     public bool[] KnownPorts { get; set; } = [];
     public bool[] KnownForts { get; set; } = [];
     public double[] FortHp { get; set; } = [];
@@ -59,15 +57,15 @@ internal sealed partial class SaveJson : JsonSerializerContext;
 public sealed partial class Session
 {
     public const double PixelsPerKnotSecond = 0.2;
-    public const double ShellSpeed = 70, HitRadius = 4.5, DockRange = 16;
+    public const double DockRange = 16;
     private const double Step = 0.05;
     private const int EnemyCount = 9;
 
     private static readonly EnemyClass[] Classes =
     [
-        new("gunboat", 30, 9, 72, 6, 7, 120, 7),
-        new("destroyer", 60, 13, 96, 9, 6.5, 260, 9),
-        new("cruiser", 130, 10, 116, 14, 9, 600, 12),
+        new("gunboat", 30, 9, 72, 2, 3, 7, 120, 7),
+        new("destroyer", 60, 13, 96, 3, 3.5, 6.5, 260, 9),
+        new("cruiser", 130, 10, 116, 4, 4.5, 9, 600, 12),
     ];
     private static readonly string[] EnemyNames =
         ["Adder", "Brute", "Cinder", "Dagger", "Ember", "Falcon", "Gorgon", "Harrier", "Iron Duke", "Jackal", "Kestrel", "Lancer", "Marauder", "Nemesis", "Orca", "Python"];
@@ -75,7 +73,7 @@ public sealed partial class Session
     private readonly Random _rng;
     private double _accumulator, _spawnTimer;
     private int _enemySerial;
-    private bool _warnedFuel, _warnedFood, _toldToAim;
+    private bool _warnedFuel, _warnedFood, _warnedAmmo, _toldToAim;
     private double _landWarning = double.NegativeInfinity;
 
     public World World { get; }
@@ -118,7 +116,7 @@ public sealed partial class Session
         Crew = new Crew(Ship, _rng);
         foreach (var port in World.Ports.OrderBy(p => Nav.Dist(p.X, p.Y, Home.X, Home.Y)).Take(3)) port.Known = true;
         Moor(Home);
-        foreach (var gun in Ship.Guns) { gun.Loaded = true; gun.ShellsUp = 1; gun.PowderUp = 1; }
+        foreach (var gun in Ship.Guns) gun.Fill();
         for (int i = 0; i < EnemyCount; i++) Spawn();
         Say($"Bearing 045. Alongside at {Home.Name}. The crew of ten is aboard.", Tone.Good);
         Say("Type \"leave harbour\" to put to sea, or \"help\" for the order book.");
@@ -171,6 +169,8 @@ public sealed partial class Session
         Lookout();
         foreach (var e in Enemies) Drive(e, dt);
         foreach (var f in World.Forts) Garrison(f, dt);
+        foreach (var gun in Ship.Guns) Serve(gun);
+        WatchMagazines();
         for (int i = Shots.Count - 1; i >= 0; i--) Fly(Shots[i], i, dt);
         for (int i = Effects.Count - 1; i >= 0; i--)
         {
@@ -261,7 +261,7 @@ public sealed partial class Session
             if (visible && !e.Sighted)
             {
                 TimeScale = 1;
-                if (!_toldToAim) Say("To aim by hand, press on our ship, drag to a yellow mark and let go.");
+                if (!_toldToAim) Say("Give the guns a target with \"fire all\" and its letter, or press on our ship, drag to the enemy and let go.");
                 _toldToAim = true;
                 Say($"Contact {e.Tag}: {e.Title}, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, e.X, e.Y))}, range {Nav.Metres(Nav.Dist(Ship.X, Ship.Y, e.X, e.Y))} m.", Tone.Bad);
             }
@@ -279,6 +279,13 @@ public sealed partial class Session
             p.Known = true;
             Say($"Found the port of {p.Name}, bearing {Nav.Deg(Nav.Bearing(Ship.X, Ship.Y, p.X, p.Y))}.", Tone.Good);
         }
+    }
+
+    private void WatchMagazines()
+    {
+        bool empty = Ship.Shells == 0 || Ship.Powder == 0;
+        if (empty && !_warnedAmmo) Say($"The last of the {(Ship.Shells == 0 ? "shells" : "powder")} has left the magazine.", Tone.Bad);
+        _warnedAmmo = empty;
     }
 
     private void WatchForLand()
@@ -328,7 +335,7 @@ public sealed partial class Session
             if (e.Reload <= 0 && range <= e.Type.Range)
             {
                 e.Reload = e.Type.Reload * (0.85 + _rng.NextDouble() * 0.3);
-                EnemyFire(e.X, e.Y, range, e.Type.Damage);
+                EnemyFire(e.X, e.Y, e.Type.Shells, e.Type.Damage);
             }
         }
         else
@@ -368,110 +375,7 @@ public sealed partial class Session
         f.Reload -= dt;
         if (f.Reload > 0) return;
         f.Reload = 6 + _rng.NextDouble() * 2;
-        EnemyFire(f.X, f.Y, range, 9);
-    }
-
-    private void EnemyFire(double x, double y, double range, double damage)
-    {
-        double flight = range / ShellSpeed;
-        double lead = Ship.Speed * PixelsPerKnotSecond * flight;
-        double scatter = 3 + range * 0.07;
-        Launch(x, y, Ship.X + Nav.Dx(Ship.Heading) * lead + Gauss() * scatter,
-            Ship.Y + Nav.Dy(Ship.Heading) * lead + Gauss() * scatter, damage, false);
-    }
-
-    private void Launch(double x, double y, double tx, double ty, double damage, bool ours)
-    {
-        Shots.Add(new Shot
-        {
-            X = x, Y = y, FromX = x, FromY = y, ToX = tx, ToY = ty, Damage = damage, Ours = ours,
-            Flight = Math.Max(0.3, Nav.Dist(x, y, tx, ty) / ShellSpeed),
-        });
-        Effects.Add(new Effect { X = x, Y = y, Life = 0.35, Fire = true });
-    }
-
-    private double Gauss() =>
-        Math.Sqrt(-2 * Math.Log(1 - _rng.NextDouble())) * Math.Cos(2 * Math.PI * _rng.NextDouble());
-
-    private void Fly(Shot s, int index, double dt)
-    {
-        s.Age += dt;
-        double t = Math.Min(1, s.Age / s.Flight);
-        s.X = s.FromX + (s.ToX - s.FromX) * t;
-        s.Y = s.FromY + (s.ToY - s.FromY) * t;
-        if (t < 1) return;
-        Shots.RemoveAt(index);
-        bool hit = s.Ours ? OurShellLands(s) : TheirShellLands(s);
-        Effects.Add(new Effect { X = s.ToX, Y = s.ToY, Life = hit ? 1.2 : 0.9, Fire = hit || World.IsLand(s.ToX, s.ToY) });
-    }
-
-    private bool OurShellLands(Shot s)
-    {
-        var e = Enemies.Where(e => Nav.Dist(e.X, e.Y, s.ToX, s.ToY) <= HitRadius + e.Type.Length * 0.15)
-            .MinBy(e => Nav.Dist(e.X, e.Y, s.ToX, s.ToY));
-        if (e != null)
-        {
-            e.Hp -= s.Damage;
-            if (e.Hp > 0) Say($"Hit on {e.Title}! {(int)Math.Ceiling(100 * e.Hp / e.Type.Hp)} percent afloat.", Tone.Good);
-            else
-            {
-                Enemies.Remove(e);
-                ShipsSunk++;
-                Ship.Money += e.Type.Bounty;
-                Effects.Add(new Effect { X = e.X, Y = e.Y, Life = 2.5, Fire = true });
-                Say($"The {e.Title} is going down. Prize money: {e.Type.Bounty} crowns.", Tone.Good);
-            }
-            return true;
-        }
-        var f = World.Forts.FirstOrDefault(f => f.Alive && Nav.Dist(f.X, f.Y, s.ToX, s.ToY) <= HitRadius + 1);
-        if (f != null)
-        {
-            f.Hp -= s.Damage;
-            if (f.Alive) Say($"Hit on {f.Name}! Its walls stand at {(int)Math.Ceiling(f.Hp / 0.9)} percent.", Tone.Good);
-            else { Ship.Money += 500; Say($"{f.Name} is silenced. Reward: 500 crowns.", Tone.Good); }
-            return true;
-        }
-        Say(Spot(s));
-        return false;
-    }
-
-    /// <summary>Fall-of-shot report against the closest target to where the shell landed.</summary>
-    private string Spot(Shot s)
-    {
-        var targets = Contacts.Select(e => (e.Title, e.X, e.Y))
-            .Concat(World.Forts.Where(f => f.Alive && f.Known).Select(f => (Title: f.Name, f.X, f.Y)))
-            .Where(t => Nav.Dist(t.X, t.Y, s.ToX, s.ToY) < 45).ToList();
-        if (targets.Count == 0) return World.IsLand(s.ToX, s.ToY) ? "Shell burst ashore. No target there." : "Splash. Nothing near it.";
-        var t = targets.MinBy(t => Nav.Dist(t.X, t.Y, s.ToX, s.ToY));
-        double off = Nav.Dist(s.FromX, s.FromY, s.ToX, s.ToY) - Nav.Dist(s.FromX, s.FromY, t.X, t.Y);
-        double turn = Nav.Turn(Nav.Bearing(s.FromX, s.FromY, t.X, t.Y), Nav.Bearing(s.FromX, s.FromY, s.ToX, s.ToY));
-        string distance = Nav.Metres(Math.Abs(off)) < 100 ? "range good" : $"{Nav.Metres(Math.Abs(off))} m {(off > 0 ? "over" : "short")}";
-        string line = Math.Abs(turn) < 1 ? "on line" : $"{Math.Abs(turn):0} degrees {(turn > 0 ? "right" : "left")}";
-        return $"Splash by {t.Title}: {distance}, {line}.";
-    }
-
-    private bool TheirShellLands(Shot s)
-    {
-        if (DockedAt != null || Nav.Dist(Ship.X, Ship.Y, s.ToX, s.ToY) > HitRadius + 1) return false;
-        TakeHit(s.Damage);
-        return true;
-    }
-
-    public void TakeHit(double damage)
-    {
-        damage *= 1 - 0.15 * Ship.Upgrades[2];
-        var section = Ship.Sections[_rng.Next(Ship.Sections.Length)];
-        section.Hp = Math.Max(0, section.Hp - damage * 0.03);
-        section.Flash = 1.2;
-        Ship.Hull -= damage * 0.8;
-        Say($"We are hit in the {section.Name}! Hull at {Math.Max(0, (int)Math.Ceiling(Ship.Hull))} percent.", Tone.Bad);
-        foreach (var h in Crew.Hands.Where(h => h.Fit && h.X >= section.Left && h.X < section.Right))
-        {
-            if (_rng.NextDouble() > 0.35) continue;
-            h.Health = 0.1;
-            Say($"{h.Name} is wounded and making for a bunk.", Tone.Bad);
-        }
-        CheckHull();
+        EnemyFire(f.X, f.Y, 3, 3);
     }
 
     private void CheckHull()
@@ -496,6 +400,7 @@ public sealed partial class Session
         Shots.Clear();
         Effects.Clear();
         Crew.ActionStations = false;
+        foreach (var gun in Ship.Guns) Release(gun);
         TimeScale = 1;
         World.Reveal(port.X, port.Y, 90);
     }
@@ -509,6 +414,7 @@ public sealed partial class Session
         Seed = World.Seed, Port = DockedAt == null ? 0 : World.Ports.IndexOf(DockedAt), Money = Ship.Money, Hull = Ship.Hull,
         Fuel = Ship.Fuel, Food = Ship.Food, Shells = Ship.Shells, Powder = Ship.Powder, Sunk = ShipsSunk,
         Cargo = Ship.Cargo, Upgrades = Ship.Upgrades, Sections = Ship.Sections.Select(s => s.Hp).ToArray(),
+        Built = Ship.Yard.Where(c => Ship.Has(c.Name)).Select(c => c.Name).ToArray(),
         KnownPorts = World.Ports.Select(p => p.Known).ToArray(), KnownForts = World.Forts.Select(f => f.Known).ToArray(),
         FortHp = World.Forts.Select(f => f.Hp).ToArray(), Explored = World.Explored,
     }, SaveJson.Default.SaveData);
@@ -525,7 +431,12 @@ public sealed partial class Session
             d.Cargo.CopyTo(s.Cargo, 0);
             d.Upgrades.CopyTo(s.Upgrades, 0);
             d.Explored.CopyTo(g.World.Explored, 0);
-            for (int i = 0; i < d.Sections.Length; i++) s.Sections[i].Hp = d.Sections[i];
+            foreach (string compartment in d.Built) s.Build(compartment);
+            foreach (var gun in s.Guns) gun.Fill();
+            g.Crew.Muster();
+            // Saves from before the engine room moved have another set of sections. Those start mended.
+            if (d.Sections.Length == s.Sections.Length)
+                for (int i = 0; i < d.Sections.Length; i++) s.Sections[i].Hp = d.Sections[i];
             for (int i = 0; i < d.KnownPorts.Length; i++) g.World.Ports[i].Known = d.KnownPorts[i];
             for (int i = 0; i < d.KnownForts.Length; i++) { g.World.Forts[i].Known = d.KnownForts[i]; g.World.Forts[i].Hp = d.FortHp[i]; }
             (s.Money, s.Hull, s.Fuel, s.Food) = (d.Money, d.Hull, d.Fuel, d.Food);
