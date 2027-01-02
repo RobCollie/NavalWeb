@@ -34,7 +34,7 @@ dotnet test tests/NavalWeb.Game.Tests
 | `ship`, `chart` | Open the ship view at sea, or go back to the full chart |
 | `action stations`, `stand down` | Keep all hands at their posts, or let them eat and sleep |
 | `buy 10 shells`, `sell 5 grain`, `repair`, `upgrade guns` | Harbour business |
-| `build fore gun`, `build aft gun`, `build castle`, `build bunk room` | Add a compartment. The ship grows longer |
+| `build fore gun`, `build aft gun`, `build castle`, `build bunk room` | Add to the ship. Guns and the castle make her longer |
 
 Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another.
 

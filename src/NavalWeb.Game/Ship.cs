@@ -42,7 +42,7 @@ public static class Deck
     public const int BridgeFloor = 0, LoaderFloor = 1, ShellFloor = 2, PowderFloor = 3;
 }
 
-/// <summary>Something the yard can build into the ship. Each one makes her longer, apart from the castle's extra height.</summary>
+/// <summary>Something the yard can build into the ship. Guns and the castle make her longer. The bunk room takes the place of the old bunks.</summary>
 public sealed record Compartment(string Name, int Price, string Note);
 
 public sealed class Ship
@@ -69,12 +69,13 @@ public sealed class Ship
         new("fore gun", 900, "Fires over the fore gun. Crew of three"),
         new("aft gun", 900, "Fires over the aft gun. Crew of three"),
         new("castle", 700, "Taller bridge, sees 2250 m further"),
-        new("bunk room", 600, "Beds for a second hand at every post"),
+        new("bunk room", 600, "Bunk beds: a second hand at every post"),
     ];
 
-    private readonly Section _stern = new(SectionId.Stern, "stern", 26), _bunks = new(SectionId.Bunks, "bunks", 48),
+    private readonly Section _stern = new(SectionId.Stern, "stern", 26),
         _engines = new(SectionId.Engines, "engine room", 70), _canteen = new(SectionId.Canteen, "canteen", 50),
-        _bow = new(SectionId.Bow, "bow", 52), _bunkRoom = new(SectionId.BunkRoom, "bunk room", 48);
+        _bow = new(SectionId.Bow, "bow", 52);
+    private Section _bunks = new(SectionId.Bunks, "bunks", 48);
     private Section _bridge = new(SectionId.Bridge, "bridge", 46);
 
     public Gun Aft { get; } = new(false, false);
@@ -82,7 +83,7 @@ public sealed class Ship
     public Gun? UpperAft { get; private set; }
     public Gun? UpperFore { get; private set; }
     public bool HasCastle => _bridge.Id == SectionId.Castle;
-    public bool HasBunkRoom { get; private set; }
+    public bool HasBunkRoom => _bunks.Id == SectionId.BunkRoom;
 
     /// <summary>From stern to bow.</summary>
     public Section[] Sections { get; private set; } = [];
@@ -104,7 +105,7 @@ public sealed class Ship
             case "fore gun": UpperFore ??= new(true, true); break;
             case "aft gun": UpperAft ??= new(false, true); break;
             case "castle": if (!HasCastle) _bridge = new(SectionId.Castle, "castle", 64); break;
-            default: HasBunkRoom = true; break;
+            default: if (!HasBunkRoom) _bunks = new(SectionId.BunkRoom, "bunk room", 48); break;
         }
         LayOut();
     }
@@ -113,7 +114,7 @@ public sealed class Ship
     {
         Section?[] plan =
         [
-            _stern, HasBunkRoom ? _bunkRoom : null, _bunks, Aft.Room, UpperAft?.Room, _engines,
+            _stern, _bunks, Aft.Room, UpperAft?.Room, _engines,
             _bridge, UpperFore?.Room, Fore.Room, _canteen, _bow,
         ];
         Sections = plan.OfType<Section>().ToArray();
@@ -151,15 +152,14 @@ public sealed class Ship
     public Section this[SectionId id] => id switch
     {
         SectionId.Engines => _engines, SectionId.Bridge or SectionId.Castle => _bridge, SectionId.Canteen => _canteen,
-        SectionId.Bow => _bow, SectionId.Stern => _stern, SectionId.BunkRoom => _bunkRoom, _ => _bunks,
+        SectionId.Bow => _bow, SectionId.Stern => _stern, _ => _bunks,
     };
 
-    /// <summary>Where a berth is. The bunk room has two beds above each other, and fills first.</summary>
+    /// <summary>Where a berth is. The bunk room has two beds above each other. With more hands than beds, they share.</summary>
     public (double X, int Floor, bool Upper) Berth(int number)
     {
-        int n = number % (HasBunkRoom ? 36 : 12);
-        if (HasBunkRoom && n < 24) return (_bunkRoom.Left + 9 + n / 6 * 10, Deck.LoaderFloor + n % 3, n / 3 % 2 == 1);
-        n %= 12;
+        int n = number % (HasBunkRoom ? 24 : 12);
+        if (HasBunkRoom) return (_bunks.Left + 9 + n / 6 * 10, Deck.LoaderFloor + n % 3, n / 3 % 2 == 1);
         return (_bunks.Left + 9 + n / 3 * 10, Deck.LoaderFloor + n % 3, false);
     }
 

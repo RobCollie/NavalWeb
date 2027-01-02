@@ -189,6 +189,14 @@ try:
         time.sleep(0.3)
         shot("grown-slid")
         print("frames per second, grown ship", page.evaluate(COUNT))
+        page.get_by_role("button", name="restart").click()
+        page.get_by_role("button", name="keep sailing").click()
+        assert any("Cast off" in line for line in log()), "keeping on sailing lost the game"
+        page.get_by_role("button", name="restart").click()
+        shot("restart")
+        page.get_by_role("button", name="restart").click()
+        time.sleep(0.5)
+        assert not any("Cast off" in line for line in log()) and "crew of ten" in log()[0], log()[:3]
         assert not errors, errors
         browser.close()
 finally:
