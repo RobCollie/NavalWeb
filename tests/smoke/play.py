@@ -62,14 +62,18 @@ try:
         print("frames per second at sea", page.evaluate(COUNT))
         order("time 1")
         order("action stations")
-        solve = page.locator(".quick button", has_text="solve")
+        solve = page.locator(".quick button", has_text="firing solution")
         if solve.count():
             solve.first.click()
             time.sleep(0.4)
-            answer = [re.search(r"fire (\d+) (\d+)", line) for line in log() if "Solution" in line]
-            if answer:
-                order(f"fire all {answer[-1][1]} {answer[-1][2]}")
+            ready = page.input_value("#order")
+            print("the button wrote", repr(ready))
+            if "Out of reach" not in log()[-1]:
+                assert re.fullmatch(r"fire all \d{3} \d+", ready), ready
+                shot("solution")
+                page.keyboard.press("Enter")
                 time.sleep(0.6)
+                assert any(ready in line for line in log()), "Enter did not fire"
         shot("sea")
         page.fill("#order", "")
         page.locator("#order").press_sequentially("fire")

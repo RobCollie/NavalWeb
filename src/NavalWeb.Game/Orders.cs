@@ -17,8 +17,8 @@ public sealed partial class Session
         ("clear plot", "Forget the plotted course"),
         ("drop anchor / weigh anchor", "Hold position, or get under way"),
         ("fire fore 120 4000", "Fire fore, aft or all guns on a bearing and range"),
-        ("fire B, then Tab", "Fill in the last sighting of contact B"),
-        ("solve B", "Ask the bridge for a firing solution on contact B"),
+        ("fire B, then Tab", "Fill in a firing solution on contact B"),
+        ("solve B", "Get a firing solution on contact B, ready to send"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
         ("ship", "Open or close the ship view at sea"),
         ("assign Toft Moss", "Swap the posts of two sailors"),
@@ -34,8 +34,12 @@ public sealed partial class Session
     /// <summary>Set when the player asks for a fresh campaign.</summary>
     public bool NewGameRequested { get; private set; }
 
+    /// <summary>An order the bridge has written out, waiting for the player to send it.</summary>
+    public string? Draft { get; private set; }
+
     public void Order(string input)
     {
+        Draft = null;
         input = input.Trim();
         if (input.Length == 0) return;
         Say("> " + input, Tone.Order);
@@ -65,7 +69,7 @@ public sealed partial class Session
             case "anchor" or "drop" or "lower": Anchor(true); break;
             case "weigh" or "raise" or "up": Anchor(false); break;
             case "fire" or "shoot": Fire(args); break;
-            case "solve" or "solution": Solve(args); break;
+            case "solve" or "solution" or "firing": Solve([.. args.Where(a => a != "solution")]); break;
             case "action" or "battle": Crew.ActionStations = true; Say("All hands to action stations.", Tone.Good); break;
             case "stand" or "relax": Crew.ActionStations = false; Say("Standing down. Meals and sleep may resume."); break;
             case "assign" or "swap": Assign(args); break;
@@ -263,8 +267,10 @@ public sealed partial class Session
         var target = Contacts.FirstOrDefault(e => tag == "" || char.ToLowerInvariant(e.Tag).ToString() == tag || e.Name.ToLowerInvariant() == tag);
         if (target == null) { Say("No such contact in sight.", Tone.Bad); return; }
         var (bearing, range) = Solution(target);
-        target.Solved = (bearing, range, SeaTime);
-        Say($"Solution on {target.Title}: fire {Nav.Deg(bearing)} {Nav.Metres(range)}. Good for a moment only.", Tone.Good);
+        string answer = $"Solution on {target.Title}: bearing {Nav.Deg(bearing)}, range {Nav.Metres(range)} m.";
+        if (Nav.Metres(range) > Nav.Metres(Ship.GunRange)) { Say($"{answer} Out of reach for now.", Tone.Bad); return; }
+        Draft = $"fire all {Nav.Deg(bearing)} {Nav.Metres(range)}";
+        Say($"{answer} Press Enter to fire.", Tone.Good);
     }
 
     private void Assign(string[] args)

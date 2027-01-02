@@ -9,7 +9,7 @@ public sealed record Suggestion(string Text, string Note)
 /// <summary>Completes half-typed orders from what the bridge knows.</summary>
 public sealed partial class Session
 {
-    public const double SightingKept = 120, SolutionKept = 12;
+    public const double SightingKept = 120;
     private const int MaxSuggestions = 5;
 
     private sealed record Mark(string Bearing, int Range, string Note, string[] Words);
@@ -33,8 +33,11 @@ public sealed partial class Session
         {
             string[] words = [e.Tag.ToString().ToLowerInvariant(), e.Type.Name, e.Name.ToLowerInvariant()];
             string who = $"{e.Tag} {e.Type.Name}";
-            if (e.Solved is { } s && SeaTime - s.At <= SolutionKept)
-                yield return new(Nav.Deg(s.Bearing), Nav.Metres(s.Range), $"{who}, solution{Ago(s.At)}", words);
+            if (CanSee(e))
+            {
+                var (bearing, range) = Solution(e);
+                yield return new(Nav.Deg(bearing), Nav.Metres(range), $"{who}, firing solution", words);
+            }
             yield return Fix(e.SeenX, e.SeenY, $"{who}, {(CanSee(e) ? "in sight" : "last seen" + Ago(e.SeenAt))}", words);
         }
         foreach (var f in World.Forts.Where(f => f.Alive && f.Known).OrderBy(f => Nav.Dist(Ship.X, Ship.Y, f.X, f.Y)))

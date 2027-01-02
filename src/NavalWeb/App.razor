@@ -100,7 +100,8 @@
                             <tbody>
                                 @foreach (var e in g.Contacts)
                                 {
-                                    <tr><td>@e.Tag @e.Type.Name</td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td><td>@Nav.Deg(e.Heading)</td><td>@e.Speed.ToString("0")</td></tr>
+                                    string solve = $"solve {e.Tag}";
+                                    <tr><td><button type="button" class="aim" title="Firing solution on @e.Title" @onclick="() => Give(solve)">@e.Tag @e.Type.Name</button></td><td>@Bearing(g, e.X, e.Y)</td><td>@Range(g, e.X, e.Y)</td><td>@Nav.Deg(e.Heading)</td><td>@e.Speed.ToString("0")</td></tr>
                                 }
                             </tbody>
                         </table>
@@ -251,6 +252,11 @@
     {
         if (_game is not { } g || !OperatingSystem.IsBrowser()) return;
         g.Order(order);
+        if (g.Draft is { } draft)
+        {
+            _text = draft;
+            CloseOffers();
+        }
         if (g.NewGameRequested)
         {
             _game = g = NewSession();
@@ -308,7 +314,7 @@
         list.Add(g.Ship.Anchored ? "weigh anchor" : "drop anchor");
         if (!g.Ship.Anchored) list.Add(g.Ship.OrderedSpeed > 0 ? "stop" : "ahead full");
         list.Add(g.Crew.ActionStations ? "stand down" : "action stations");
-        if (g.Contacts.FirstOrDefault() is { } near) list.Add($"solve {near.Tag}");
+        if (g.Contacts.FirstOrDefault() is { } near) list.Add($"firing solution {near.Tag}");
         list.Add(g.ShipView ? "chart view" : "ship view");
         list.Add(g.Paused ? "resume" : "pause");
         list.Add("help");
