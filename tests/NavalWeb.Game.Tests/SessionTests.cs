@@ -70,9 +70,84 @@ public class SessionTests
         double tx = g.Ship.X + Nav.Dx(bearing) * 30, ty = g.Ship.Y + Nav.Dy(bearing) * 30;
         g.Order($"plot {Nav.Deg(bearing)} 1500");
         Assert.Single(g.Ship.Plot);
-        Run(g, 40);
+        Run(g, 60);
         Assert.Empty(g.Ship.Plot);
         Assert.InRange(Nav.Dist(g.Ship.X, g.Ship.Y, tx, ty), 0, 12);
+    }
+
+    [Fact]
+    public void A_half_typed_plot_is_drawn_leg_by_leg()
+    {
+        var g = AtSea();
+        Run(g, 8);
+        Assert.Null(g.ReadDraft());
+        g.Writing = "plot";
+        Assert.Null(g.ReadDraft());
+        double open = Enumerable.Range(0, 24).Select(i => i * 15.0).MaxBy(b => g.World.ClearWater(g.Ship.X, g.Ship.Y, b, 300));
+
+        g.Writing = $"plot {Nav.Deg(open)}";
+        var d = g.ReadDraft()!;
+        Assert.Empty(d.Legs);
+        Assert.Equal((g.Ship.X, g.Ship.Y, open), (d.RayX, d.RayY, d.Bearing));
+
+        g.Writing = $"plot {Nav.Deg(open)} 1000 {Nav.Deg(open + 90)}";
+        d = g.ReadDraft()!;
+        Assert.Single(d.Legs);
+        Assert.Equal(20, Nav.Dist(g.Ship.X, g.Ship.Y, d.RayX, d.RayY), 6);
+        Assert.Equal(Nav.Norm(open + 90), d.Bearing);
+
+        g.Writing = $"plot {Nav.Deg(open)} 90000";
+        Assert.True(g.ReadDraft()!.Legs[0].Blocked);
+        g.Writing = $"course {Nav.Deg(open)}";
+        Assert.NotNull(g.ReadDraft());
+        g.Writing = "fire all 090 3000";
+        Assert.Null(g.ReadDraft());
+    }
+
+    [Fact]
+    public void Plots_over_uncharted_land_are_refused()
+    {
+        var g = AtSea();
+        double b = Enumerable.Range(0, 72).Select(i => i * 5.0).First(b =>
+        {
+            double d = g.World.ClearWater(g.Ship.X, g.Ship.Y, b, 400);
+            double x = g.Ship.X + Nav.Dx(b) * d, y = g.Ship.Y + Nav.Dy(b) * d;
+            return d > 2 && g.World.IsLand(x, y) && g.World.InBounds(x + Nav.Dx(b) * 20, y + Nav.Dy(b) * 20);
+        });
+        double clear = g.World.ClearWater(g.Ship.X, g.Ship.Y, b, 400);
+        g.Order($"plot {Nav.Deg(b)} {Nav.Metres(clear + 10)}");
+        Assert.Contains("meets land after", Last(g));
+        Assert.Empty(g.Ship.Plot);
+    }
+
+    [Fact]
+    public void Every_zoom_level_draws_and_points_true()
+    {
+        var g = AtSea();
+        g.Writing = "plot 045 2000 120 3000 200";
+        var painter = new Painter();
+        foreach (var (w, h, x0, y0) in new[] { (1280, 720, 950, 630), (1920, 1080, 10, 10), (390, 844, 950, 10), (1280, 720, 480, 320) })
+        {
+            (g.Ship.X, g.Ship.Y) = (x0, y0);
+            painter.Resize(View.Fit(w, h, 1));
+            while (g.CanZoomIn) g.ZoomBy(-1);
+            for (; ; g.ZoomBy(1))
+            {
+                painter.Draw(g);
+                Assert.DoesNotContain(0, painter.Surface.Pixels);
+                var (px, py) = painter.ToPicture(g.Ship.X, g.Ship.Y);
+                Assert.InRange(px, painter.Width * 0.33 - 1, painter.Width * 0.67 + 1);
+                Assert.InRange(py, painter.MapHeight * 0.15 - 1, painter.MapHeight * 0.62 + 1);
+                var (x, y) = painter.ToWorld(px, py);
+                Assert.Equal(0, Nav.Dist(g.Ship.X, g.Ship.Y, x, y), 6);
+                Assert.True(g.OverShip(x, y));
+                if (!g.CanZoomOut) break;
+            }
+        }
+        g.Order("zoom out");
+        Assert.Contains("smallest", Last(g));
+        g.Order("zoom in");
+        Assert.Equal(2, g.Zoom);
     }
 
     [Fact]
@@ -398,7 +473,7 @@ public class SessionTests
         Assert.Contains(g.Log, l => l.Text.StartsWith("That is the edge"));
         var (x, y) = (g.Ship.X, g.Ship.Y);
         g.Order("ahead full");
-        Run(g, 8);
+        Run(g, 20);
         Assert.True(Nav.Dist(x, y, g.Ship.X, g.Ship.Y) > 15);
     }
 

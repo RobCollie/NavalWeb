@@ -21,6 +21,7 @@ public sealed partial class Session
         ("hold our ship, drag and let go", "Aim by hand, by mouse or finger. Let go to fire"),
         ("solve B", "Get a firing solution on contact B, ready to send"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
+        ("zoom out / zoom in", "Show more or less of the chart. The mouse wheel works too"),
         ("ship", "Open or close the ship view at sea"),
         ("assign Toft Moss", "Swap the posts of two sailors"),
         ("report", "State of ship and contacts"),
@@ -44,7 +45,7 @@ public sealed partial class Session
         input = input.Trim();
         if (input.Length == 0) return;
         Say("> " + input, Tone.Order);
-        var words = input.ToLowerInvariant().Split([' ', ',', ';', '.', '/', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var words = Split(input);
         if (words.Length > 1 && words[0] is ("set" or "make")) words = words[1..];
         string head = words.Length > 0 ? words[0] : "";
         var args = words.Skip(1).Where(w => !Filler.Contains(w)).ToArray();
@@ -85,12 +86,16 @@ public sealed partial class Session
                 ShipView = head == "ship" && !ShipView;
                 Say(DockedAt != null ? "The ship stays in view while we are in harbour." : ShipView ? "Ship view open." : "Ship view closed.");
                 break;
+            case "zoom": OrderZoom(args); break;
             case "time": SetTime(args); break;
             case "pause": Paused = true; Say("The clock is stopped. Orders can still be given."); break;
             case "resume" or "unpause": Paused = false; Say("The clock is running."); break;
             default: Say($"\"{head}\" is not in the order book. Type \"help\" to see it.", Tone.Bad); break;
         }
     }
+
+    private static string[] Split(string input) =>
+        input.ToLowerInvariant().Split([' ', ',', ';', '.', '/', '\t'], StringSplitOptions.RemoveEmptyEntries);
 
     private static bool Number(string word, out double value)
     {
@@ -172,7 +177,6 @@ public sealed partial class Session
         if (args.Length < 2 || args.Length % 2 != 0) { Say("A plot is pairs of bearing and metres, like \"plot 045 4000 090 2500\".", Tone.Bad); return; }
         var legs = new List<(double X, double Y)>();
         double x = Ship.X, y = Ship.Y, total = 0;
-        bool blocked = false;
         for (int i = 0; i < args.Length; i += 2)
         {
             if (!Number(args[i], out double deg) || !Number(args[i + 1], out double metres) || deg > 360 || metres <= 0)
@@ -183,17 +187,12 @@ public sealed partial class Session
             double d = metres / Nav.MetresPerPixel;
             double ex = x + Nav.Dx(deg) * d, ey = y + Nav.Dy(deg) * d;
             if (!World.InBounds(ex, ey)) { Say($"Leg {i / 2 + 1} runs off the chart.", Tone.Bad); return; }
-            // Only warn about land that is already on the chart.
-            for (double s = 0; s < d; s += 2)
-            {
-                double px = x + Nav.Dx(deg) * s, py = y + Nav.Dy(deg) * s;
-                blocked |= World.IsLand(px, py) && World.IsExplored(px, py);
-            }
+            double clear = World.ClearWater(x, y, deg, d);
+            if (clear < d) { Say($"Leg {i / 2 + 1} meets land after {Nav.Metres(clear)} m. Try another.", Tone.Bad); return; }
             (x, y) = (ex, ey);
             legs.Add((x, y));
             total += metres;
         }
-        if (blocked) { Say("That plot crosses charted land. Try another.", Tone.Bad); return; }
         Ship.Plot.Clear();
         Ship.Plot.AddRange(legs);
         if (Ship.OrderedSpeed < 1 && !Ship.Anchored) Ship.OrderedSpeed = Ship.DesignSpeed;

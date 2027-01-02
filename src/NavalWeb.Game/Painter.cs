@@ -13,14 +13,21 @@ public sealed class Painter
 
     private static readonly int Deep = C(0x1B4A5A), Mid = C(0x23596A), Shallow = C(0x39788A), Foam = C(0xA9D3CF);
     private static readonly int Sand = C(0xD9C08A), Grass = C(0x6F8B4E), Wood = C(0x4A6B41), Rock = C(0x8A877C), Snow = C(0xDDE1DA);
-    private static readonly int Fog = C(0x14262E), FogDot = C(0x1E343D);
+    private static readonly int GreySea = C(0x17282F), GreyShoal = C(0x1D3138), GreyLand = C(0x46555A), GreyCoast = C(0x66757A);
     private static readonly int Ink = C(0x0D1A20), Paper = C(0xF1E6C8), Red = C(0xD8452E), Yellow = C(0xEDBE4B), Blue = C(0x2F6DB0), White = C(0xF7F4EA);
     private static readonly int Steel = C(0x8C9AA0), SteelLight = C(0xB3BFC2), SteelDark = C(0x566469), HullRed = C(0x8E3B2F), Brass = C(0xC79A45);
 
     public Surface Surface { get; private set; } = new(ShipWidth, 320);
     private readonly int[] _terrain = new int[World.Width * World.Height];
+    private readonly int[] _grey = new int[World.Width * World.Height];
+    /// <summary>The whole chart at the present zoom: colour where we have been, grey elsewhere.</summary>
+    private int[] _chart = [];
+    private int _chartWidth, _chartHeight;
+    private readonly bool[] _charted = new bool[World.FogCols * World.FogRows];
     private World? _world;
-    private double _cameraX, _cameraY;
+    private double _zoom = 1;
+    /// <summary>Top left corner of the picture, in picture pixels from the corner of the world.</summary>
+    private int _cameraX, _cameraY;
     private bool _shipShown = true;
 
     public void Resize(View view)
@@ -44,6 +51,7 @@ public sealed class Painter
     private void PaintTerrain(World w)
     {
         _world = w;
+        _chartWidth = 0;
         for (int y = 0; y < World.Height; y++)
             for (int x = 0; x < World.Width; x++)
             {
@@ -54,49 +62,84 @@ public sealed class Painter
                 _terrain[y * World.Width + x] = land
                     ? h < 0.018 ? Sand : h < 0.08 ? Grass : h < 0.15 ? Wood : h < 0.2 ? Rock : Snow
                     : h > -0.02 ? Shallow : h > -0.08 ? Mid : Deep;
+                _grey[y * World.Width + x] = land ? h < 0.018 ? GreyCoast : GreyLand : h > -0.02 ? GreyShoal : GreySea;
             }
     }
 
-    public (double X, double Y) ToWorld(double x, double y) => (x + _cameraX, y + _cameraY);
-    public (double X, double Y) ToPicture(double x, double y) => (x - _cameraX, y - _cameraY);
+    private void UpdateChart(World w)
+    {
+        int width = (int)(World.Width / _zoom), height = (int)(World.Height / _zoom);
+        bool all = width != _chartWidth || height != _chartHeight;
+        if (all)
+        {
+            (_chartWidth, _chartHeight) = (width, height);
+            _chart = new int[width * height];
+        }
+        else if (_charted.AsSpan().SequenceEqual(w.Explored)) return;
+        for (int r = 0; r < World.FogRows; r++)
+            for (int c = 0; c < World.FogCols; c++)
+            {
+                bool seen = w.Explored[r * World.FogCols + c];
+                if (!all && seen == _charted[r * World.FogCols + c]) continue;
+                _charted[r * World.FogCols + c] = seen;
+                PaintCell(c, r, seen ? _terrain : _grey);
+            }
+    }
 
-    private int Sx(double x) => (int)Math.Floor(x - _cameraX);
-    private int Sy(double y) => (int)Math.Floor(y - _cameraY);
+    private void PaintCell(int c, int r, int[] source)
+    {
+        // A picture pixel belongs to the cell that holds its middle.
+        int x0 = First(c), x1 = Math.Min(First(c + 1), _chartWidth), y0 = First(r), y1 = Math.Min(First(r + 1), _chartHeight);
+        for (int y = y0; y < y1; y++)
+        {
+            int row = (int)((y + 0.5) * _zoom) * World.Width;
+            for (int x = x0; x < x1; x++) _chart[y * _chartWidth + x] = source[row + (int)((x + 0.5) * _zoom)];
+        }
+
+        int First(int cell) => (int)Math.Ceiling(cell * World.FogCell / _zoom - 0.5);
+    }
+
+    public (double X, double Y) ToWorld(double x, double y) => ((x + _cameraX) * _zoom, (y + _cameraY) * _zoom);
+    public (double X, double Y) ToPicture(double x, double y) => (x / _zoom - _cameraX, y / _zoom - _cameraY);
+
+    private int Sx(double x) => (int)Math.Floor(x / _zoom) - _cameraX;
+    private int Sy(double y) => (int)Math.Floor(y / _zoom) - _cameraY;
 
     private void Chart(Session s)
     {
         var ship = s.Ship;
-        // With the chart full size, the log and status lie over its foot. The chart may scroll past
-        // the southern edge so that the ship never sails underneath them.
-        double overrun = _shipShown ? 0 : MapHeight / 3.0;
-        _cameraX = Math.Floor(Math.Clamp(ship.X - Width / 2.0, 0, World.Width - Width));
-        _cameraY = Math.Floor(Math.Clamp(ship.Y - MapHeight / 2.0, 0, World.Height - MapHeight + overrun));
-        int cx = (int)_cameraX, cy = (int)_cameraY;
+        _zoom = s.Zoom;
+        UpdateChart(s.World);
+        _cameraX = Camera(ship.X, Width, _chartWidth, 0.33, 0.67);
+        _cameraY = Camera(ship.Y, MapHeight, _chartHeight, 0.15, _shipShown ? 0.9 : 0.62);
         for (int y = 0; y < MapHeight; y++)
         {
             var row = Surface.Pixels.AsSpan(y * Width, Width);
-            if (cy + y < World.Height) _terrain.AsSpan((cy + y) * World.Width + cx, Width).CopyTo(row);
-            else row.Fill(Ink);
+            int from = Math.Max(0, _cameraX), to = Math.Min(_chartWidth, _cameraX + Width), cy = _cameraY + y;
+            if (cy < 0 || cy >= _chartHeight) { row.Fill(Ink); continue; }
+            if (to - from < Width) row.Fill(Ink);
+            _chart.AsSpan(cy * _chartWidth + from, to - from).CopyTo(row[(from - _cameraX)..]);
         }
-        Waves(s, cx, cy);
-        DrawFog(s, cx, cy);
+        if (_zoom < 2) Waves(s);
 
         foreach (var f in s.World.Forts.Where(f => f.Known)) DrawFort(f);
         foreach (var p in s.World.Ports.Where(p => p.Known)) DrawPort(p);
 
         int sx = Sx(ship.X), sy = Sy(ship.Y);
-        Surface.Ring(sx, sy, ship.GunRange, Surface.Mix(Mid, Paper, 0.55), 90, MapHeight);
-        for (int b = 0; b < 360; b += 30)
+        double reach = ship.GunRange / _zoom;
+        Surface.Ring(sx, sy, reach, Surface.Mix(Mid, Paper, 0.55), 90, MapHeight);
+        for (int b = 0; b < 360; b += _zoom < 3 ? 30 : 90)
         {
-            int tx = sx + (int)Math.Round(Nav.Dx(b) * (ship.GunRange + 9)), ty = sy + (int)Math.Round(Nav.Dy(b) * (ship.GunRange + 9));
+            int tx = sx + (int)Math.Round(Nav.Dx(b) * (reach + 9)), ty = sy + (int)Math.Round(Nav.Dy(b) * (reach + 9));
             if (ty > 2 && ty < MapHeight - 8) Surface.Label(tx, ty - 2, Nav.Deg(b), Paper, Ink);
         }
 
-        double fromX = ship.X, fromY = ship.Y;
-        foreach (var (x, y) in ship.Plot)
+        var (fromX, fromY) = ToPicture(ship.X, ship.Y);
+        foreach (var leg in ship.Plot)
         {
-            Surface.Line(fromX - _cameraX, fromY - _cameraY, x - _cameraX, y - _cameraY, Yellow, 4, MapHeight);
-            Surface.Ring(x - _cameraX, y - _cameraY, 2, Yellow, 12, MapHeight);
+            var (x, y) = ToPicture(leg.X, leg.Y);
+            Surface.Line(fromX, fromY, x, y, Yellow, 4, MapHeight);
+            Surface.Ring(x, y, 2, Yellow, 12, MapHeight);
             (fromX, fromY) = (x, y);
         }
         if (ship.Plot.Count == 0 && ship.Speed > 0.5)
@@ -133,7 +176,8 @@ public sealed class Painter
         }
         foreach (var fx in s.Effects)
         {
-            double t = fx.Age / fx.Life, ex = fx.X - _cameraX, ey = fx.Y - _cameraY;
+            double t = fx.Age / fx.Life;
+            var (ex, ey) = ToPicture(fx.X, fx.Y);
             if (fx.Fire)
             {
                 Surface.Disc(ex, ey, 1 + 4 * t, t < 0.5 ? Yellow : Red, MapHeight);
@@ -145,20 +189,31 @@ public sealed class Painter
                 if (t < 0.5) Surface.Disc(ex, ey - 2 * t, 2, White, MapHeight);
             }
         }
+        if (s.ReadDraft() is { } draft)
+        {
+            _draftFrom = (ship.X, ship.Y);
+            DrawDraft(draft);
+        }
         Compass(s);
         if (s.Aiming) DrawAim(s);
     }
 
     private void DrawAim(Session s)
     {
-        foreach (var mark in s.AimMarks()) Brackets(mark.X, mark.Y, 5, mark.InReach ? Yellow : Steel);
+        foreach (var mark in s.AimMarks())
+        {
+            var (mx, my) = ToPicture(mark.X, mark.Y);
+            Brackets(mx, my, 5, mark.InReach ? Yellow : Steel);
+        }
         var aim = s.Aim;
         double x = s.Ship.X, y = s.Ship.Y, bearing = Nav.Bearing(x, y, aim.X, aim.Y), range = Nav.Dist(x, y, aim.X, aim.Y);
-        Surface.Ring(x - _cameraX, y - _cameraY, 9, White, 40, MapHeight);
-        if (range < 12) return;
+        var (px, py) = ToPicture(x, y);
+        var (ax, ay) = ToPicture(aim.X, aim.Y);
+        Surface.Ring(px, py, 9, White, 40, MapHeight);
+        if (range < 12 * _zoom) return;
         int color = aim.InReach ? White : Red;
-        Surface.Line(x - _cameraX + Nav.Dx(bearing) * 10, y - _cameraY + Nav.Dy(bearing) * 10, aim.X - _cameraX, aim.Y - _cameraY, color, 3, MapHeight);
-        Brackets(aim.X, aim.Y, 7, color);
+        Surface.Line(px + Nav.Dx(bearing) * 10, py + Nav.Dy(bearing) * 10, ax, ay, color, 3, MapHeight);
+        Brackets(ax, ay, 7, color);
         MapSet(aim.X, aim.Y, color);
 
         string guns = string.Join("+", s.Ship.Guns.Where(g => s.Ready(g, bearing)).Select(g => g.Name));
@@ -170,16 +225,22 @@ public sealed class Painter
         Surface.Label(lx, ly + 7, state, guns == "" || !aim.InReach ? Red : Yellow, Ink);
     }
 
-    /// <summary>Four corners around a point.</summary>
+    /// <summary>Four corners around a point in the picture.</summary>
     private void Brackets(double x, double y, int size, int color)
     {
         for (int i = size - 2; i <= size; i++)
             foreach (int sx in new[] { -1, 1 })
                 foreach (int sy in new[] { -1, 1 })
                 {
-                    MapSet(x + i * sx, y + size * sy, color);
-                    MapSet(x + size * sx, y + i * sy, color);
+                    Plot(x + i * sx, y + size * sy, color);
+                    Plot(x + size * sx, y + i * sy, color);
                 }
+    }
+
+    /// <summary>One pixel of the picture, unless the ship panel covers it.</summary>
+    private void Plot(double x, double y, int color)
+    {
+        if (y < MapHeight) Surface.Set(x, y, color);
     }
 
     private void MapSet(double x, double y, int color)
@@ -188,32 +249,71 @@ public sealed class Painter
         if (py < MapHeight) Surface.Set(Sx(x), py, color);
     }
 
-    private void Waves(Session s, int cx, int cy)
+    /// <summary>
+    /// Keeps the ship in the middle and the picture full of chart. Near an edge it would rather show some empty
+    /// table than let the ship sail under the panels, so she stays between the two given shares of the picture.
+    /// </summary>
+    private int Camera(double ship, int picture, int chart, double first, double last)
+    {
+        double at = ship / _zoom;
+        double camera = chart <= picture ? (chart - picture) / 2.0 : Math.Clamp(at - picture / 2.0, 0, chart - picture);
+        return (int)Math.Floor(Math.Clamp(camera, at - picture * last, at - picture * first));
+    }
+
+    private void Waves(Session s)
     {
         int beat = (int)(s.Clock * 1.5);
-        for (int gy = cy / 14; gy <= (cy + MapHeight) / 14; gy++)
-            for (int gx = cx / 22; gx <= (cx + Width) / 22; gx++)
+        var (left, top) = ToWorld(0, 0);
+        var (right, bottom) = ToWorld(Width, MapHeight);
+        for (int gy = Math.Max(0, (int)top / 14); gy <= bottom / 14; gy++)
+            for (int gx = Math.Max(0, (int)left / 22); gx <= right / 22; gx++)
             {
                 int h = (gx * 7349 + gy * 9151) & 0xFF;
                 if (((h + beat) & 3) != 0) continue;
                 int wx = gx * 22 + h % 17, wy = gy * 14 + h % 11;
-                if (wx >= World.Width - 3 || wy >= World.Height || s.World.HeightAt(wx / World.Cell, wy / World.Cell) > -0.02) continue;
-                int py = wy - cy;
-                if (py >= 0 && py < MapHeight) Surface.Rect(wx - cx, py, 3, 1, Shallow);
+                if (wx >= World.Width - 3 || wy >= World.Height || !s.World.IsExplored(wx, wy)
+                    || s.World.HeightAt(wx / World.Cell, wy / World.Cell) > -0.02) continue;
+                int py = Sy(wy);
+                if (py >= 0 && py < MapHeight) Surface.Rect(Sx(wx), py, 3, 1, Shallow);
             }
     }
 
-    private void DrawFog(Session s, int cx, int cy)
+    /// <summary>The course being typed: its legs, then a dotted line on along the last bearing.</summary>
+    private void DrawDraft(CourseDraft d)
     {
-        for (int r = cy / World.FogCell; r <= (cy + MapHeight - 1) / World.FogCell && r < World.FogRows; r++)
-            for (int c = cx / World.FogCell; c <= (cx + Width - 1) / World.FogCell && c < World.FogCols; c++)
-            {
-                if (s.World.Explored[r * World.FogCols + c]) continue;
-                int x = c * World.FogCell - cx, y = r * World.FogCell - cy;
-                int h = Math.Min(World.FogCell, MapHeight - y);
-                Surface.Rect(x, y, World.FogCell, h, Fog);
-                if (((r + c) & 1) == 0 && y + 4 >= 0 && y + 4 < MapHeight) Surface.Set(x + 4, y + 4, FogDot);
-            }
+        double x = d.RayX + Nav.Dx(d.Bearing) * d.Clear, y = d.RayY + Nav.Dy(d.Bearing) * d.Clear;
+        var (x0, y0) = ToPicture(d.RayX, d.RayY);
+        var (x1, y1) = ToPicture(x, y);
+        Surface.Line(x0, y0, x1, y1, White, 5, MapHeight);
+        if (d.Land) Brackets(x1, y1, 3, Red);
+
+        // With no distance yet, say how far this bearing is good for.
+        if (d.Legs.Count == 0 || (d.Legs[^1].X, d.Legs[^1].Y) == (d.RayX, d.RayY))
+            Tag(x1, y1, d.Bearing, Nav.Deg(d.Bearing), $"{(d.Land ? "LAND" : "EDGE")} {Nav.Metres(d.Clear)}", d.Land ? Red : White);
+
+        var (fx, fy) = _draftFrom;
+        foreach (var (lx, ly, blocked) in d.Legs)
+        {
+            var (ax, ay) = ToPicture(fx, fy);
+            var (bx, by) = ToPicture(lx, ly);
+            int color = blocked ? Red : Yellow;
+            Surface.Line(ax, ay, bx, by, color, 1, MapHeight);
+            Surface.Ring(bx, by, 2, color, 12, MapHeight);
+            double bearing = Nav.Bearing(fx, fy, lx, ly);
+            Tag(bx, by, bearing, $"{Nav.Deg(bearing)} {Nav.Metres(Nav.Dist(fx, fy, lx, ly))}", blocked ? "LAND IN THE WAY" : "", color);
+            (fx, fy) = (lx, ly);
+        }
+    }
+
+    private (double X, double Y) _draftFrom;
+
+    /// <summary>Two lines of lettering beyond the end of a line, kept inside the picture.</summary>
+    private void Tag(double x, double y, double bearing, string first, string second, int color)
+    {
+        int lx = (int)Math.Clamp(x + Nav.Dx(bearing) * 22, 32, Width - 32);
+        int ly = (int)Math.Clamp(y + Nav.Dy(bearing) * 12 - 6, 2, MapHeight - 16);
+        Surface.Label(lx, ly, first, White, Ink);
+        Surface.Label(lx, ly + 7, second, color, Ink);
     }
 
     private void DrawPort(Port p)
@@ -238,26 +338,28 @@ public sealed class Painter
 
     private void Vessel(double x, double y, double heading, double speed, int length, int hull, int mark)
     {
+        // Ships keep their size when the chart is zoomed out, or they would vanish.
+        (x, y) = ToPicture(x, y);
         double dx = Nav.Dx(heading), dy = Nav.Dy(heading);
         if (speed > 1)
             for (int i = 2; i < 2 + speed * 0.9; i += 2)
             {
                 double side = i * 0.35, bx = x - dx * (length / 2.0 + i), by = y - dy * (length / 2.0 + i);
-                MapSet(bx - dy * side, by + dx * side, Foam);
-                MapSet(bx + dy * side, by - dx * side, Foam);
+                Plot(bx - dy * side, by + dx * side, Foam);
+                Plot(bx + dy * side, by - dx * side, Foam);
             }
         for (double a = -length / 2.0 - 1; a <= length / 2.0 + 1; a += 0.5)
         {
             double half = Beam(a, length) + 1;
-            for (double b = -half; b <= half; b += 0.5) MapSet(x + dx * a - dy * b, y + dy * a + dx * b, Ink);
+            for (double b = -half; b <= half; b += 0.5) Plot(x + dx * a - dy * b, y + dy * a + dx * b, Ink);
         }
         for (double a = -length / 2.0; a <= length / 2.0; a += 0.5)
         {
             double half = Beam(a, length);
-            for (double b = -half; b <= half; b += 0.5) MapSet(x + dx * a - dy * b, y + dy * a + dx * b, hull);
+            for (double b = -half; b <= half; b += 0.5) Plot(x + dx * a - dy * b, y + dy * a + dx * b, hull);
         }
-        MapSet(x, y, mark);
-        MapSet(x + dx, y + dy, mark);
+        Plot(x, y, mark);
+        Plot(x + dx, y + dy, mark);
 
         static double Beam(double a, int length) => a > length * 0.15 ? Math.Max(0, (length / 2.0 - a) * 0.45) : 1.4;
     }

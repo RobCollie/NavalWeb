@@ -35,7 +35,7 @@ export function guardKeys() {
 }
 
 // The game reads the pointer once per frame, so moving it costs no page updates.
-const pointer = { state: -1, x: 0, y: 0, fromX: 0, fromY: 0 };
+const pointer = { state: -1, x: 0, y: 0, fromX: 0, fromY: 0, wheel: 0 };
 const AWAY = -1, HOVER = 0, HELD = 1, RELEASED = 2, CANCELLED = 3;
 
 export function watchPointer() {
@@ -65,13 +65,20 @@ export function watchPointer() {
   });
   canvas.addEventListener("pointercancel", () => { pointer.state = CANCELLED; });
   canvas.addEventListener("pointerleave", () => { if (pointer.state === HOVER) pointer.state = AWAY; });
+  // A notch on a mouse wheel is one step. Touchpads add up to one.
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const pixels = e.deltaMode === 0 ? e.deltaY : e.deltaY * 33;
+    pointer.wheel += Math.max(-1, Math.min(1, pixels / 100));
+  }, { passive: false });
   // Keep the order line focused while aiming.
   canvas.addEventListener("mousedown", e => e.preventDefault());
   addEventListener("keydown", e => { if (e.key === "Escape" && pointer.state === HELD) pointer.state = CANCELLED; });
 }
 
 export function readPointer() {
-  const now = [pointer.state, pointer.x, pointer.y, pointer.fromX, pointer.fromY];
+  const now = [pointer.state, pointer.x, pointer.y, pointer.fromX, pointer.fromY, Math.trunc(pointer.wheel)];
+  pointer.wheel -= Math.trunc(pointer.wheel);
   if (pointer.state >= RELEASED) pointer.state = HOVER;
   return now;
 }

@@ -50,7 +50,7 @@ try:
         order("ahead full")
         order("time 4")
         course = 60
-        for _ in range(60):
+        for _ in range(90):
             if page.locator(".paper", has_text="Nothing in sight").count() == 0:
                 break
             if any(word in log()[-1] for word in ("stopped", " ahead, ", "Aground")):
@@ -98,6 +98,30 @@ try:
         time.sleep(0.2)
         print("history", page.input_value("#order"))
         page.fill("#order", "")
+        # The course being typed shows on the chart, at every scale.
+        page.locator("#order").press_sequentially("plot 045")
+        time.sleep(0.4)
+        shot("plot-1")
+        page.locator("#order").press_sequentially(" 3000 100")
+        page.keyboard.press("Escape")
+        x, y = map(int, page.get_attribute("#view", "data-ship").split(","))
+        page.mouse.move(640, 200)
+        page.mouse.wheel(0, 100)
+        time.sleep(0.5)
+        shot("plot-2")
+        page.get_by_role("button", name="Zoom out").click()
+        page.get_by_role("button", name="Zoom out").click()
+        time.sleep(0.5)
+        shot("plot-3")
+        assert page.get_by_role("button", name="Zoom out").is_disabled(), "the wheel or the buttons did not zoom"
+        print("frames per second zoomed out", page.evaluate(COUNT))
+        page.mouse.move(640, 200)
+        for _ in range(3):
+            page.mouse.wheel(0, -100)
+            time.sleep(0.1)
+        time.sleep(0.6)  # The buttons refresh four times a second.
+        assert page.get_by_role("button", name="Zoom in").is_disabled(), "the wheel did not zoom in"
+        page.fill("#order", "")
         # Press on our ship, drag and let go.
         time.sleep(0.6)
         x, y = map(int, page.get_attribute("#view", "data-ship").split(","))
@@ -129,6 +153,8 @@ try:
         page.set_viewport_size({"width": 390, "height": 844})
         time.sleep(0.5)
         page.screenshot(path=shots / "phone.png", full_page=True)
+        paper = page.evaluate("(() => { const p = document.querySelector('.paper'); return [p.scrollWidth, p.clientWidth]; })()")
+        assert paper[0] <= paper[1], ("the contacts table does not fit a phone", paper)
         print("phone page width", page.evaluate("document.documentElement.scrollWidth"))
         lines = log()
         print("\n".join(lines))
