@@ -145,6 +145,9 @@ try:
         page.set_viewport_size({"width": 1920, "height": 1080})
         time.sleep(0.7)
         shot("sea-1920")
+        level = page.evaluate("""() => { const b = s => document.querySelector(s).getBoundingClientRect();
+          return [b("#log").top - b(".status").top, b("form").bottom - b(".status").bottom, b(".status").left - b(".quick").right]; }""")
+        assert abs(level[0]) < 2 and abs(level[1]) < 4 and level[2] > 0, ("the panels do not line up", level)
         order("ship")
         time.sleep(0.5)
         shot("ship-1920")

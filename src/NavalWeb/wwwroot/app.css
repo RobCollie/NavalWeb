@@ -101,13 +101,20 @@ td:has(> .aim) { padding: 1px 0 1px 4px; width: 1%; }
 .status { display: contents; }
 .hands { display: none; }
 
-/* Chart only: everything sits along the bottom and leaves the sea open. */
-.full.chart .log { top: auto; bottom: 64px; height: 156px; width: min(36vw, 480px); }
-.full.chart .status { position: absolute; display: block; right: 12px; bottom: 64px; width: 310px; max-height: calc(100vh - 76px); overflow-y: auto; }
-.full.chart .status > * { position: static; width: auto; max-width: none; max-height: none; }
-.full.chart .gauges { font-size: 13px; }
+/* Chart only: one low strip along the bottom, with the log and the status window level with each other. */
+.full.chart { --strip: 190px; }
+.full.chart .log { top: auto; bottom: 64px; height: var(--strip); width: min(36vw, 480px); }
+.full.chart .status { position: absolute; display: grid; grid-template-columns: 215px 310px; right: 12px; bottom: 64px; height: var(--strip); }
+.full.chart .status > * { position: static; width: auto; max-width: none; max-height: none; min-height: 0; overflow-y: auto; }
+.full.chart .gauges { order: -1; font-size: 13px; line-height: 1.3; }
+.full.chart .gauges p { margin: 2px 0 0; }
 .full.chart .hands { display: block; }
 .full.chart .crew { display: none; }
+/* With room beside the order line, the status window comes all the way down to it. */
+@media (min-width: 1700px) {
+  .full.chart .status { bottom: 10px; height: calc(var(--strip) + 54px); }
+  .full.chart .bar { right: 549px; }
+}
 
 .stacked canvas { max-width: none; }
 .stacked { overflow-x: hidden; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding-bottom: 12px; }
