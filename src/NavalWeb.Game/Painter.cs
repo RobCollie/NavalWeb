@@ -57,6 +57,9 @@ public sealed class Painter
             }
     }
 
+    public (double X, double Y) ToWorld(double x, double y) => (x + _cameraX, y + _cameraY);
+    public (double X, double Y) ToPicture(double x, double y) => (x - _cameraX, y - _cameraY);
+
     private int Sx(double x) => (int)Math.Floor(x - _cameraX);
     private int Sy(double y) => (int)Math.Floor(y - _cameraY);
 
@@ -143,6 +146,40 @@ public sealed class Painter
             }
         }
         Compass(s);
+        if (s.Aiming) DrawAim(s);
+    }
+
+    private void DrawAim(Session s)
+    {
+        foreach (var mark in s.AimMarks()) Brackets(mark.X, mark.Y, 5, mark.InReach ? Yellow : Steel);
+        var aim = s.Aim;
+        double x = s.Ship.X, y = s.Ship.Y, bearing = Nav.Bearing(x, y, aim.X, aim.Y), range = Nav.Dist(x, y, aim.X, aim.Y);
+        Surface.Ring(x - _cameraX, y - _cameraY, 9, White, 40, MapHeight);
+        if (range < 12) return;
+        int color = aim.InReach ? White : Red;
+        Surface.Line(x - _cameraX + Nav.Dx(bearing) * 10, y - _cameraY + Nav.Dy(bearing) * 10, aim.X - _cameraX, aim.Y - _cameraY, color, 3, MapHeight);
+        Brackets(aim.X, aim.Y, 7, color);
+        MapSet(aim.X, aim.Y, color);
+
+        string guns = string.Join("+", s.Ship.Guns.Where(g => s.Ready(g, bearing)).Select(g => g.Name));
+        string state = !aim.InReach ? "OUT OF REACH" : guns == "" ? "NOT READY" : guns;
+        int ly = Sy(aim.Y) + (Nav.Dy(bearing) < 0 ? -24 : 12);
+        ly = Math.Clamp(ly, 2, MapHeight - 16);
+        int lx = Math.Clamp(Sx(aim.X), 26, Width - 26);
+        Surface.Label(lx, ly, $"{Nav.Deg(bearing)} {Nav.Metres(range)}", White, Ink);
+        Surface.Label(lx, ly + 7, state, guns == "" || !aim.InReach ? Red : Yellow, Ink);
+    }
+
+    /// <summary>Four corners around a point.</summary>
+    private void Brackets(double x, double y, int size, int color)
+    {
+        for (int i = size - 2; i <= size; i++)
+            foreach (int sx in new[] { -1, 1 })
+                foreach (int sy in new[] { -1, 1 })
+                {
+                    MapSet(x + i * sx, y + size * sy, color);
+                    MapSet(x + size * sx, y + i * sy, color);
+                }
     }
 
     private void MapSet(double x, double y, int color)

@@ -188,6 +188,40 @@ public class SessionTests
     }
 
     [Fact]
+    public void Dragging_from_the_ship_to_a_mark_fires_the_solution()
+    {
+        var (g, e) = WithContact();
+        Assert.False(g.StartAim(g.Ship.X + 40, g.Ship.Y));
+        Assert.True(g.StartAim(g.Ship.X + 3, g.Ship.Y - 3));
+        Assert.True(g.Slowed);
+        var (bearing, range) = g.Solution(e);
+        double tx = g.Ship.X + Nav.Dx(bearing) * range, ty = g.Ship.Y + Nav.Dy(bearing) * range;
+        g.MoveAim(tx + 5, ty - 5);
+        new Painter().Draw(g);
+        Assert.Equal((Math.Round(tx, 3), Math.Round(ty, 3)), (Math.Round(g.Aim.X, 3), Math.Round(g.Aim.Y, 3)));
+        g.ReleaseAim();
+        Assert.False(g.Aiming);
+        Assert.Contains(g.Log, l => l.Text == $"> fire all {Nav.Deg(bearing)} {Nav.Metres(range)}");
+        Assert.NotEmpty(g.Shots);
+    }
+
+    [Fact]
+    public void Aiming_can_be_abandoned()
+    {
+        var g = AtSea();
+        g.StartAim(g.Ship.X, g.Ship.Y);
+        g.MoveAim(g.Ship.X + 50, g.Ship.Y);
+        g.MoveAim(g.Ship.X + 4, g.Ship.Y);
+        g.ReleaseAim();
+        g.StartAim(g.Ship.X, g.Ship.Y);
+        g.MoveAim(g.Ship.X + 50, g.Ship.Y);
+        g.CancelAim();
+        g.ReleaseAim();
+        Assert.Empty(g.Shots);
+        Assert.False(new Session(7).StartAim(g.Home.X, g.Home.Y));
+    }
+
+    [Fact]
     public void A_lost_contact_keeps_its_last_sighting_for_a_while()
     {
         var (g, e) = WithContact();

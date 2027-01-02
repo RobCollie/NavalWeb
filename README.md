@@ -36,6 +36,8 @@ dotnet test tests/NavalWeb.Game.Tests
 
 Orders complete as you type. Tab accepts the first suggestion, and the arrow keys choose another. `fire` offers a firing solution on every ship in sight, and its last sighting, and a name works in place of the numbers: `fire aft b`, `course ravnsholm`.
 
+You can also aim by hand, with a mouse or a finger. Press on our ship and yellow marks show where a shell would meet each enemy. Drag to one and let go to fire.
+
 Type `help` in the game for the full list. The game saves in the browser when you dock or trade.
 
 ## Hosting

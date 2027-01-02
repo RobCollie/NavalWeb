@@ -18,6 +18,7 @@ public sealed partial class Session
         ("drop anchor / weigh anchor", "Hold position, or get under way"),
         ("fire fore 120 4000", "Fire fore, aft or all guns on a bearing and range"),
         ("fire B, then Tab", "Fill in a firing solution on contact B"),
+        ("hold our ship, drag and let go", "Aim by hand, by mouse or finger. Let go to fire"),
         ("solve B", "Get a firing solution on contact B, ready to send"),
         ("action stations / stand down", "Keep every hand at their post, or let them eat and sleep"),
         ("ship", "Open or close the ship view at sea"),
@@ -233,10 +234,8 @@ public sealed partial class Session
         }
         foreach (var gun in guns)
         {
-            double relative = Math.Abs(Nav.Turn(Ship.Heading, bearing));
-            if (gun == Ship.Aft) relative = 180 - relative;
             if (Ship[gun.Section].Hp < 0.25) { Say($"The {gun.Name} gun is out of action.", Tone.Bad); continue; }
-            if (relative > 145) { Say($"The {gun.Name} gun cannot bear. The bridge is in the way.", Tone.Bad); continue; }
+            if (!Bears(gun, bearing)) { Say($"The {gun.Name} gun cannot bear. The bridge is in the way.", Tone.Bad); continue; }
             if (!gun.Loaded) { Say($"The {gun.Name} gun is not loaded.", Tone.Bad); continue; }
             gun.Loaded = false;
             gun.Recoil = 1;
