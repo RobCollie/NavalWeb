@@ -120,6 +120,7 @@ public sealed partial class Session
         for (int i = 0; i < Goods.All.Length; i++) yield return new($"buy max {Goods.All[i].Name}", $"{Price(i)} each");
         for (int i = 0; i < Goods.All.Length; i++)
             if (Ship.Cargo[i] > 0) yield return new($"sell all {Goods.All[i].Name}", $"{Ship.Cargo[i]} at {SellPrice(i)} each");
+        foreach (var c in Ship.Yard.Where(c => !Ship.Has(c.Name))) yield return new($"build {c.Name}", $"{c.Price} crowns");
         yield return new("repair", $"{RepairCost} crowns");
         for (int i = 0; i < Ship.UpgradeNames.Length; i++)
             if (Ship.Upgrades[i] < Ship.MaxUpgrade) yield return new($"upgrade {Ship.UpgradeNames[i]}", $"{Ship.UpgradeCost(i)} crowns");

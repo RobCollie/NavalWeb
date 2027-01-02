@@ -28,6 +28,7 @@ public sealed partial class Session
         ("buy 10 shells / sell 5 grain", "Trade in harbour. Powder, fuel and food are sold too"),
         ("resupply", "Fill up on shells, powder, fuel and food"),
         ("repair / upgrade guns", "Yard work in harbour"),
+        ("build fore gun / aft gun / castle / bunk room", "Add a compartment. The ship grows longer and a little slower"),
         ("time 1, 2 or 4 / pause / resume", "Control the clock"),
         ("new game", "Start again in new waters"),
     ];
@@ -78,6 +79,7 @@ public sealed partial class Session
             case "resupply" or "restock": Resupply(); break;
             case "repair": Repair(); break;
             case "upgrade": Upgrade(words.Skip(1).ToArray()); break;
+            case "build": Build(string.Join(' ', words.Skip(1))); break;
             case "ship" or "chart":
                 ShipView = head == "ship" && !ShipView;
                 Say(DockedAt != null ? "The ship stays in view while we are in harbour." : ShipView ? "Ship view open." : "Ship view closed.");
@@ -331,6 +333,30 @@ public sealed partial class Session
         foreach (var s in Ship.Sections) s.Hp += (1 - s.Hp) * share;
         Ship.Money -= paid;
         Settled(share >= 1 ? $"The ship is mended for {paid} crowns." : $"The yard did {paid} crowns of work. More is needed.");
+    }
+
+    private void Build(string wish)
+    {
+        if (!InHarbour()) return;
+        string? name = wish switch
+        {
+            _ when wish.Contains("fore") => "fore gun",
+            _ when wish.Contains("aft") => "aft gun",
+            _ when wish.Contains("castle") || wish.Contains("bridge") => "castle",
+            _ when wish.Contains("bunk") || wish.Contains("bed") => "bunk room",
+            _ => null,
+        };
+        if (name == null) { Say($"The yard can build a {string.Join(", ", Ship.Yard.Select(c => c.Name))}.", Tone.Bad); return; }
+        var compartment = Ship.Yard.First(c => c.Name == name);
+        if (Ship.Has(name)) { Say($"We already have the extra {name}.", Tone.Bad); return; }
+        if (Ship.Money < compartment.Price) { Say($"That costs {compartment.Price} crowns. We have {Ship.Money}.", Tone.Bad); return; }
+        Ship.Money -= compartment.Price;
+        int hands = Crew.Hands.Count;
+        Ship.Build(name);
+        if (Ship.Guns.FirstOrDefault(g => g.IsUpper && g.Side + " gun" == name) is { } gun) gun.Fill();
+        Crew.Muster();
+        int joined = Crew.Hands.Count - hands;
+        Settled($"The yard built a {name} for {compartment.Price} crowns.{(joined > 0 ? $" {joined} sailors have signed on." : "")}");
     }
 
     private void Upgrade(string[] args)

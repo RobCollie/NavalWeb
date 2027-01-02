@@ -1,24 +1,31 @@
 namespace NavalWeb.Game;
 
-public enum SectionId { Stern, Bunks, AftGun, Engines, Bridge, ForeGun, Canteen, Bow }
+public enum SectionId { Stern, BunkRoom, Bunks, Gun, Engines, Bridge, Castle, Canteen, Bow }
 
-public sealed class Section(SectionId id, string name, int left, int right)
+/// <summary>One compartment of the ship, from deck to keel.</summary>
+public sealed class Section(SectionId id, string name, int width)
 {
     public SectionId Id { get; } = id;
     public string Name { get; } = name;
-    public int Left { get; } = left;
-    public int Right { get; } = right;
+    public int Width { get; } = width;
+    /// <summary>Set by the ship when it is laid out.</summary>
+    public int Left { get; set; }
+    public int Right => Left + Width;
     public double Hp { get; set; } = 1;
     public double Flash { get; set; }
     public double Middle => (Left + Right) / 2.0;
 }
 
 /// <summary>A turret and the stack beneath it: loader, shell room, powder room.</summary>
-public sealed class Gun(string name, SectionId section)
+public sealed class Gun(bool fore, bool upper)
 {
     public const int RackSize = 2;
-    public string Name { get; } = name;
-    public SectionId Section { get; } = section;
+    public bool IsFore { get; } = fore;
+    /// <summary>An upper gun stands inboard and fires over the lower one.</summary>
+    public bool IsUpper { get; } = upper;
+    public string Side => IsFore ? "fore" : "aft";
+    public string Name => IsUpper ? "upper " + Side : Side;
+    public Section Room { get; } = new(SectionId.Gun, (upper ? "upper " : "") + (fore ? "fore gun" : "aft gun"), 50);
     public int ShellsUp { get; set; }
     public int PowderUp { get; set; }
     public double Ramming { get; set; }
@@ -26,25 +33,17 @@ public sealed class Gun(string name, SectionId section)
     public double Recoil { get; set; }
     public Target? Target { get; set; }
     public GunState State { get; set; }
+
+    public void Fill() => (Loaded, ShellsUp, PowderUp) = (true, 1, 1);
 }
 
-/// <summary>Deck plan. X runs from stern (left) to bow (right); floors run from the bridge down to the powder rooms.</summary>
 public static class Deck
 {
     public const int BridgeFloor = 0, LoaderFloor = 1, ShellFloor = 2, PowderFloor = 3;
-    private static readonly double[] FloorY = [26, 62, 80, 98];
-
-    public static readonly (double X, int Top, int Bottom)[] Ladders =
-    [
-        (124, 1, 3), (232, 1, 3), (261, 0, 3), (328, 1, 3), (380, 1, 3),
-    ];
-
-    public static double YOf(double floor)
-    {
-        int i = Math.Clamp((int)Math.Floor(floor), 0, 2);
-        return FloorY[i] + (FloorY[i + 1] - FloorY[i]) * (floor - i);
-    }
 }
+
+/// <summary>Something the yard can build into the ship. Each one makes her longer, apart from the castle's extra height.</summary>
+public sealed record Compartment(string Name, int Price, string Note);
 
 public sealed class Ship
 {
@@ -62,26 +61,118 @@ public sealed class Ship
 
     public List<(double X, double Y)> Plot { get; } = [];
 
-    public Section[] Sections { get; } =
+    // ---- Compartments ----
+
+    public const int BaseLength = 392, FirstFrame = 44;
+    public static readonly Compartment[] Yard =
     [
-        new(SectionId.Stern, "stern", 44, 70), new(SectionId.Bunks, "bunks", 70, 118),
-        new(SectionId.AftGun, "aft gun", 118, 168), new(SectionId.Engines, "engine room", 168, 238),
-        new(SectionId.Bridge, "bridge", 238, 284), new(SectionId.ForeGun, "fore gun", 284, 334),
-        new(SectionId.Canteen, "canteen", 334, 384), new(SectionId.Bow, "bow", 384, 436),
+        new("fore gun", 900, "Fires over the fore gun. Crew of three"),
+        new("aft gun", 900, "Fires over the aft gun. Crew of three"),
+        new("castle", 700, "Taller bridge, sees 2250 m further"),
+        new("bunk room", 600, "Beds for a second hand at every post"),
     ];
 
-    public Gun Aft { get; } = new("aft", SectionId.AftGun);
-    public Gun Fore { get; } = new("fore", SectionId.ForeGun);
-    public IEnumerable<Gun> Guns => [Fore, Aft];
+    private readonly Section _stern = new(SectionId.Stern, "stern", 26), _bunks = new(SectionId.Bunks, "bunks", 48),
+        _engines = new(SectionId.Engines, "engine room", 70), _canteen = new(SectionId.Canteen, "canteen", 50),
+        _bow = new(SectionId.Bow, "bow", 52), _bunkRoom = new(SectionId.BunkRoom, "bunk room", 48);
+    private Section _bridge = new(SectionId.Bridge, "bridge", 46);
 
-    public Section this[SectionId id] => Sections[(int)id];
+    public Gun Aft { get; } = new(false, false);
+    public Gun Fore { get; } = new(true, false);
+    public Gun? UpperAft { get; private set; }
+    public Gun? UpperFore { get; private set; }
+    public bool HasCastle => _bridge.Id == SectionId.Castle;
+    public bool HasBunkRoom { get; private set; }
+
+    /// <summary>From stern to bow.</summary>
+    public Section[] Sections { get; private set; } = [];
+    public Gun[] Guns { get; private set; } = [];
+    /// <summary>How much longer she is than when she was built.</summary>
+    public int Extra { get; private set; }
+
+    public Ship() => LayOut();
+
+    public bool Has(string compartment) => compartment switch
+    {
+        "fore gun" => UpperFore != null, "aft gun" => UpperAft != null, "castle" => HasCastle, _ => HasBunkRoom,
+    };
+
+    public void Build(string compartment)
+    {
+        switch (compartment)
+        {
+            case "fore gun": UpperFore ??= new(true, true); break;
+            case "aft gun": UpperAft ??= new(false, true); break;
+            case "castle": if (!HasCastle) _bridge = new(SectionId.Castle, "castle", 64); break;
+            default: HasBunkRoom = true; break;
+        }
+        LayOut();
+    }
+
+    private void LayOut()
+    {
+        Section?[] plan =
+        [
+            _stern, HasBunkRoom ? _bunkRoom : null, _bunks, Aft.Room, UpperAft?.Room, _engines,
+            _bridge, UpperFore?.Room, Fore.Room, _canteen, _bow,
+        ];
+        Sections = plan.OfType<Section>().ToArray();
+        int x = FirstFrame;
+        foreach (var section in Sections)
+        {
+            section.Left = x;
+            x += section.Width;
+        }
+        Extra = x - FirstFrame - BaseLength;
+        Guns = new[] { Fore, UpperFore, Aft, UpperAft }.OfType<Gun>().ToArray();
+
+        var ladders = new List<(double, int, int)>();
+        foreach (var gun in Guns) ladders.Add((gun.Room.Left + (gun.IsFore ? 44 : 6), 1, 3));
+        ladders.Add((_engines.Left + 64, 1, 3));
+        ladders.Add((_bridge.Left + (HasCastle ? 32 : 23), 0, 3));
+        ladders.Add((_canteen.Left + 46, 1, 3));
+        Ladders = ladders.ToArray();
+    }
+
+    /// <summary>Floors run from the bridge (0) down to the powder rooms (3).</summary>
+    public (double X, int Top, int Bottom)[] Ladders { get; private set; } = [];
+
+    private static readonly double[] FloorY = [26, 62, 80, 98];
+    /// <summary>How much higher the castle stands than the first bridge.</summary>
+    public int Rise => HasCastle ? 14 : 0;
+
+    public double YOf(double floor)
+    {
+        int i = Math.Clamp((int)Math.Floor(floor), 0, 2);
+        double top = FloorY[i] - (i == 0 ? Rise : 0);
+        return top + (FloorY[i + 1] - top) * (floor - i);
+    }
+
+    public Section this[SectionId id] => id switch
+    {
+        SectionId.Engines => _engines, SectionId.Bridge or SectionId.Castle => _bridge, SectionId.Canteen => _canteen,
+        SectionId.Bow => _bow, SectionId.Stern => _stern, SectionId.BunkRoom => _bunkRoom, _ => _bunks,
+    };
+
+    /// <summary>Where a berth is. The bunk room has two beds above each other, and fills first.</summary>
+    public (double X, int Floor, bool Upper) Berth(int number)
+    {
+        int n = number % (HasBunkRoom ? 36 : 12);
+        if (HasBunkRoom && n < 24) return (_bunkRoom.Left + 9 + n / 6 * 10, Deck.LoaderFloor + n % 3, n / 3 % 2 == 1);
+        n %= 12;
+        return (_bunks.Left + 9 + n / 3 * 10, Deck.LoaderFloor + n % 3, false);
+    }
+
     public double GunRange => 120 + Upgrades[0] * 12;
     public double GunDamage => 22 + Upgrades[0] * 6;
-    public double DesignSpeed => 16 + Upgrades[1] * 3;
+    /// <summary>Every 50 frames of extra length costs about a knot.</summary>
+    public double DesignSpeed => 16 + Upgrades[1] * 3 - Math.Round(Extra / 50.0);
     public int HoldSize => 20 + Upgrades[3] * 15;
     public int CargoCount => Cargo.Sum();
-    public double Sight => 135 + Upgrades[4] * 18;
-    public const int MaxFuel = 100, MaxFood = 60, MaxAmmo = 60;
+    public double Sight => 135 + Upgrades[4] * 18 + (HasCastle ? 45 : 0);
+    public const int MaxFuel = 100;
+    public int MaxFood => HasBunkRoom ? 100 : 60;
+    public int MaxAmmo => 30 * Guns.Length;
     public int UpgradeCost(int i) => 220 * (Upgrades[i] + 1);
 }
 
@@ -89,7 +180,7 @@ public enum Role { Captain, Engineer, Loader, ShellHand, PowderHand, Cook }
 public enum Duty { Station, Eating, Sleeping, Sickbay, Repairing }
 public enum Load { None, Shell, Powder }
 
-public sealed class Sailor(string name, Role role, Gun? gun, double postX, int postFloor)
+public sealed class Sailor(Ship ship, string name, Role role, Gun? gun, double postX, int postFloor)
 {
     public string Name { get; } = name;
     public Role Role { get; set; } = role;
@@ -119,7 +210,7 @@ public sealed class Sailor(string name, Role role, Gun? gun, double postX, int p
         if (onLadder)
         {
             // Stay on this ladder until it reaches a deck, even if the order changed on the way.
-            var here = Deck.Ladders.MinBy(l => Math.Abs(l.X - X));
+            var here = ship.Ladders.MinBy(l => Math.Abs(l.X - X));
             Climb(Math.Clamp(floor, here.Top, here.Bottom), climb);
             return false;
         }
@@ -128,7 +219,7 @@ public sealed class Sailor(string name, Role role, Gun? gun, double postX, int p
         if (now != floor)
         {
             int top = Math.Min(now, floor), bottom = Math.Max(now, floor);
-            var ladder = Deck.Ladders.Where(l => l.Top <= top && l.Bottom >= bottom)
+            var ladder = ship.Ladders.Where(l => l.Top <= top && l.Bottom >= bottom)
                 .MinBy(l => Math.Abs(l.X - X) + Math.Abs(l.X - x));
             if (Walk(ladder.X, walk)) Climb(floor, climb);
             return false;

@@ -449,6 +449,74 @@ public class SessionTests
     }
 
     [Fact]
+    public void Compartments_lengthen_the_ship_and_survive_a_save()
+    {
+        var g = new Session(7);
+        var painter = new Painter();
+        g.Order("build fore gun");
+        Assert.Contains("costs 900", Last(g));
+        g.Ship.Money = 5000;
+        double speed = g.Ship.DesignSpeed, sight = g.Ship.Sight;
+        int length = 0;
+        foreach (string what in new[] { "fore gun", "aft gun", "castle", "bunk room" })
+        {
+            g.Order("build " + what);
+            Assert.True(g.Ship.Extra > length, what);
+            length = g.Ship.Extra;
+            painter.Draw(g);
+        }
+        Assert.Equal(5000 - 3100, g.Ship.Money);
+        Assert.Equal(4, g.Ship.Guns.Length);
+        Assert.Equal(32, g.Crew.Hands.Count);
+        Assert.Equal(32, g.Crew.Hands.Select(h => h.Name).Distinct().Count());
+        Assert.True(g.Ship.DesignSpeed < speed);
+        Assert.Equal(sight + 45, g.Ship.Sight);
+        g.Order("build castle");
+        Assert.Contains("already", Last(g));
+
+        // Compartments stand in a row without gaps, and everyone is inside the ship.
+        var s = g.Ship.Sections;
+        for (int i = 1; i < s.Length; i++) Assert.Equal(s[i - 1].Right, s[i].Left);
+        Assert.All(g.Crew.Hands, h => Assert.InRange(h.PostX, s[0].Left, s[^1].Right));
+
+        var loaded = Session.Load(g.Save())!;
+        Assert.Equal((4, g.Ship.Extra, 32), (loaded.Ship.Guns.Length, loaded.Ship.Extra, loaded.Crew.Hands.Count));
+        Assert.All(loaded.Ship.Guns, gun => Assert.True(gun.Loaded));
+    }
+
+    [Fact]
+    public void A_full_ship_fights_with_every_gun()
+    {
+        var (g, e) = WithContact();
+        foreach (var c in Ship.Yard) g.Ship.Build(c.Name);
+        g.Crew.Muster();
+        g.Ship.Shells = g.Ship.Powder = 100;
+        e.Hp = 1e6;
+        g.Order("drop anchor");
+        g.Order("action stations");
+        g.Order($"fire all {e.Tag}");
+        var fired = new HashSet<string>();
+        for (int i = 0; i < 20; i++)
+        {
+            Hold(g, e, 2);
+            foreach (var shot in g.Shots.Where(x => x.Ours)) fired.Add(shot.Salvo.Gun);
+        }
+        Assert.Equal(["aft", "fore", "upper aft", "upper fore"], fired.Order());
+        Assert.Single(g.Log, l => l.Text.StartsWith("Fore guns engaging"));
+        // At rest again, they all find a berth.
+        g.Order("hold fire");
+        g.Order("stand down");
+        foreach (var h in g.Crew.Hands) h.Fatigue = 0.95;
+        Hold(g, e, 20);
+        Assert.Contains(g.Crew.Hands, h => h.Duty == Duty.Sleeping && !h.Moving);
+        var painter = new Painter();
+        painter.Resize(View.Fit(1920, 1080, 1));
+        g.ShipView = true;
+        foreach (int slide in new[] { 0, 900, -1800 }) { painter.Pan(slide); painter.Draw(g); }
+        Assert.DoesNotContain(0, painter.Surface.Pixels);
+    }
+
+    [Fact]
     public void Saves_round_trip()
     {
         var g = new Session(11);

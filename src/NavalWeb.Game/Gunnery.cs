@@ -57,9 +57,9 @@ public sealed partial class Session
 
     private Gun[]? FindGuns(string word) => word switch
     {
-        "fore" or "forward" or "front" or "bow" => [Ship.Fore],
-        "aft" or "rear" or "back" or "stern" => [Ship.Aft],
-        "all" or "both" or "broadside" => [Ship.Fore, Ship.Aft],
+        "fore" or "forward" or "front" or "bow" => Ship.Guns.Where(g => g.IsFore).ToArray(),
+        "aft" or "rear" or "back" or "stern" => Ship.Guns.Where(g => !g.IsFore).ToArray(),
+        "all" or "both" or "broadside" => Ship.Guns,
         _ => null,
     };
 
@@ -78,7 +78,7 @@ public sealed partial class Session
             Say(name.Length == 0 ? "There is no enemy in sight to fire at." : $"We see no \"{string.Join(' ', name)}\".", Tone.Bad);
             return;
         }
-        foreach (var gun in guns ?? [Ship.Fore, Ship.Aft])
+        foreach (var gun in guns ?? Ship.Guns)
         {
             gun.Target = target;
             gun.State = GunState.Idle;
@@ -88,9 +88,9 @@ public sealed partial class Session
 
     private void HoldFire(string[] args)
     {
-        var guns = args.Select(FindGuns).FirstOrDefault(g => g != null) ?? [Ship.Fore, Ship.Aft];
+        var guns = args.Select(FindGuns).FirstOrDefault(g => g != null) ?? Ship.Guns;
         foreach (var gun in guns) Release(gun);
-        Say(guns.Length == 2 ? "All guns holding fire." : $"The {guns[0].Name} gun is holding fire.");
+        Say(guns.Length == Ship.Guns.Length ? "All guns holding fire." : $"Holding fire {guns[0].Side}.");
     }
 
     private static void Release(Gun gun)
@@ -105,7 +105,7 @@ public sealed partial class Session
     {
         // A little slack, so that a target on the very edge does not come and go every second.
         bool held = gun.State == GunState.Engaging;
-        if (Ship[gun.Section].Hp < 0.25) return GunState.Disabled;
+        if (gun.Room.Hp < 0.25) return GunState.Disabled;
         if (target is Enemy e && !CanSee(e)) return GunState.Hidden;
         if (Nav.Dist(Ship.X, Ship.Y, target.X, target.Y) > Ship.GunRange - (held ? 0 : 3)) return GunState.OutOfReach;
         return Off(gun, Nav.Bearing(Ship.X, Ship.Y, target.X, target.Y)) > Arc - (held ? 0 : 4) ? GunState.CannotBear : GunState.Engaging;
@@ -115,7 +115,7 @@ public sealed partial class Session
     private double Off(Gun gun, double bearing)
     {
         double turn = Math.Abs(Nav.Turn(Ship.Heading, bearing));
-        return gun == Ship.Aft ? 180 - turn : turn;
+        return gun.IsFore ? turn : 180 - turn;
     }
 
     /// <summary>Whether the bridge leaves a gun free to fire on a bearing.</summary>
@@ -125,7 +125,7 @@ public sealed partial class Session
     private double CourseToBear(Gun gun, double bearing)
     {
         double side = Nav.Turn(Ship.Heading, bearing) < 0 ? -1 : 1, clear = Arc - 15;
-        return Nav.Norm(bearing - side * (gun == Ship.Aft ? 180 - clear : clear));
+        return Nav.Norm(bearing - side * (gun.IsFore ? clear : 180 - clear));
     }
 
     /// <summary>Notes a gun's new state, and tells the bridge if it matters.</summary>
@@ -134,7 +134,11 @@ public sealed partial class Session
         var was = gun.State;
         if (now == was || gun.Target is not { } target) return;
         gun.State = now;
-        string name = $"{char.ToUpperInvariant(gun.Name[0])}{gun.Name[1..]} gun", the = target is Fort ? target.Title : $"the {target.Title}";
+        // Guns on the same side see the same things. The first one speaks for both.
+        bool alone = !Ship.Guns.Any(o => o != gun && o.IsFore == gun.IsFore);
+        if (now != GunState.Disabled && Ship.Guns.Any(o => o != gun && o.IsFore == gun.IsFore && o.Target == target && o.State == now)) return;
+        string called = now == GunState.Disabled || alone ? gun.Name + " gun" : gun.Side + " guns";
+        string name = char.ToUpperInvariant(called[0]) + called[1..], has = called.EndsWith('s') ? "have" : "has", the = target is Fort ? target.Title : $"the {target.Title}";
         switch (now)
         {
             case GunState.Engaging:
@@ -142,7 +146,7 @@ public sealed partial class Session
                 {
                     GunState.Idle => $"{name} engaging {the}.",
                     GunState.CannotBear => $"{name} can bear on {the}. Opening fire.",
-                    _ => $"{name} has {the} in range. Opening fire.",
+                    _ => $"{name} {has} {the} in range. Opening fire.",
                 }, Tone.Good);
                 break;
             case GunState.CannotBear:
@@ -263,7 +267,7 @@ public sealed partial class Session
     private bool StrikeUs(Shot s)
     {
         if (DockedAt != null || Sunk || Nav.Dist(Ship.X, Ship.Y, s.ToX, s.ToY) > HitRadius + 1) return false;
-        double damage = s.Damage * (1 - 0.15 * Ship.Upgrades[2]);
+        double damage = s.Damage * (1 - 0.15 * Ship.Upgrades[2]) * Ship.BaseLength / (Ship.BaseLength + Ship.Extra);
         var section = Ship.Sections[_rng.Next(Ship.Sections.Length)];
         section.Hp = Math.Max(0, section.Hp - damage * 0.03);
         section.Flash = 1.2;

@@ -43,6 +43,7 @@ public sealed class SaveData
     public int[] Cargo { get; set; } = [];
     public int[] Upgrades { get; set; } = [];
     public double[] Sections { get; set; } = [];
+    public string[] Built { get; set; } = [];
     public bool[] KnownPorts { get; set; } = [];
     public bool[] KnownForts { get; set; } = [];
     public double[] FortHp { get; set; } = [];
@@ -115,7 +116,7 @@ public sealed partial class Session
         Crew = new Crew(Ship, _rng);
         foreach (var port in World.Ports.OrderBy(p => Nav.Dist(p.X, p.Y, Home.X, Home.Y)).Take(3)) port.Known = true;
         Moor(Home);
-        foreach (var gun in Ship.Guns) { gun.Loaded = true; gun.ShellsUp = 1; gun.PowderUp = 1; }
+        foreach (var gun in Ship.Guns) gun.Fill();
         for (int i = 0; i < EnemyCount; i++) Spawn();
         Say($"Bearing 045. Alongside at {Home.Name}. The crew of ten is aboard.", Tone.Good);
         Say("Type \"leave harbour\" to put to sea, or \"help\" for the order book.");
@@ -413,6 +414,7 @@ public sealed partial class Session
         Seed = World.Seed, Port = DockedAt == null ? 0 : World.Ports.IndexOf(DockedAt), Money = Ship.Money, Hull = Ship.Hull,
         Fuel = Ship.Fuel, Food = Ship.Food, Shells = Ship.Shells, Powder = Ship.Powder, Sunk = ShipsSunk,
         Cargo = Ship.Cargo, Upgrades = Ship.Upgrades, Sections = Ship.Sections.Select(s => s.Hp).ToArray(),
+        Built = Ship.Yard.Where(c => Ship.Has(c.Name)).Select(c => c.Name).ToArray(),
         KnownPorts = World.Ports.Select(p => p.Known).ToArray(), KnownForts = World.Forts.Select(f => f.Known).ToArray(),
         FortHp = World.Forts.Select(f => f.Hp).ToArray(), Explored = World.Explored,
     }, SaveJson.Default.SaveData);
@@ -429,6 +431,9 @@ public sealed partial class Session
             d.Cargo.CopyTo(s.Cargo, 0);
             d.Upgrades.CopyTo(s.Upgrades, 0);
             d.Explored.CopyTo(g.World.Explored, 0);
+            foreach (string compartment in d.Built) s.Build(compartment);
+            foreach (var gun in s.Guns) gun.Fill();
+            g.Crew.Muster();
             // Saves from before the engine room moved have another set of sections. Those start mended.
             if (d.Sections.Length == s.Sections.Length)
                 for (int i = 0; i < d.Sections.Length; i++) s.Sections[i].Hp = d.Sections[i];

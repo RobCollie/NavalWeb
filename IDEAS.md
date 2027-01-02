@@ -1,9 +1,8 @@
 # Ideas
 
-Additions we want to make later. They all change what the ship is built from, so the first step is to make the ship a row of compartments that can be bought, swapped and placed in the yard.
+Additions we want to make later. The ship is a row of compartments (`Ship.LayOut`), and the yard builds new ones (`Ship.Yard`), so each of these is a new compartment or a change to one.
 
-1. **Extra guns.** More turrets, like the old WW2 ships. Each needs its own loader, shell room, powder room and crew.
-2. **A bigger central castle.** A taller bridge that sees further.
-3. **Bunk beds.** A crew compartment that doubles the crew.
-4. **Radar (expensive).** A castle with a radar on top. You can see it sweep, and it marks moving objects.
-5. **Missile battery (expensive).** Holds only a few missiles, and they cost a lot. A missile can be fired to follow a plot.
+1. **Radar (expensive).** A castle with a radar on top. You can see it sweep, and it marks moving objects.
+2. **Missile battery (expensive).** Holds only a few missiles, and they cost a lot. A missile can be fired to follow a plot.
+
+Built so far: extra guns, the bigger castle, and the bunk room.

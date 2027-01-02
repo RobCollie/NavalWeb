@@ -42,6 +42,12 @@ try:
             assert all(fits), (w, h, fits)
             market = page.evaluate("(() => { const p = document.querySelector('.paper'); return [p.scrollHeight, p.clientHeight]; })()")
             assert market[0] <= market[1], ("the market does not fit", w, h, market)
+        page.get_by_role("button", name="Shipyard").click()
+        time.sleep(0.4)
+        shot("yard")
+        yard = page.evaluate("(() => { const p = document.querySelector('.paper'); return [p.scrollHeight, p.clientHeight]; })()")
+        assert yard[0] <= yard[1], ("the yard does not fit", yard)
+        page.get_by_role("button", name="market").click()
         print("frames per second in harbour", page.evaluate(COUNT))
         order("buy 5 grain")
         order("leave harbour")
@@ -160,6 +166,26 @@ try:
         time.sleep(1)
         assert any("Welcome back" in line for line in log()), "the save did not load"
         assert any("Cast off" in line for line in lines), "never left harbour"
+        # A ship with everything the yard can build, from a prepared save.
+        page.evaluate("""() => { const k = "navalweb.save", s = JSON.parse(localStorage.getItem(k));
+          s.Built = ["fore gun", "aft gun", "castle", "bunk room"]; s.Sections = []; s.Money = 500; localStorage.setItem(k, JSON.stringify(s)); }""")
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        page.reload()
+        page.wait_for_selector("#order", timeout=60000)
+        time.sleep(1)
+        shot("grown-harbour")
+        order("leave harbour")
+        order("ship")
+        time.sleep(1.5)
+        shot("grown-sea")
+        page.mouse.move(960, 900)
+        page.mouse.down()
+        page.mouse.move(1160, 900, steps=5)
+        time.sleep(0.2)
+        page.mouse.up()
+        time.sleep(0.3)
+        shot("grown-slid")
+        print("frames per second, grown ship", page.evaluate(COUNT))
         assert not errors, errors
         browser.close()
 finally:
