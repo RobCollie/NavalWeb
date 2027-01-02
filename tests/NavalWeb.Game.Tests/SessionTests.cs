@@ -194,10 +194,10 @@ public class SessionTests
         e.Hp = 1e6;
         int before = g.Ship.Shells;
         g.Order($"fire all {e.Tag}");
-        Hold(g, e, 40);
-        Assert.True(before - g.Ship.Shells > 6, $"used {before - g.Ship.Shells} shells");
+        Hold(g, e, 60);
+        Assert.InRange(before - g.Ship.Shells, 7, 16);
         g.Order("hold fire");
-        Hold(g, e, 15);
+        Hold(g, e, 25);
         Assert.Empty(g.Shots);
         Assert.All(g.Ship.Guns, gun => Assert.True(gun.Loaded));
     }
@@ -514,9 +514,9 @@ public class SessionTests
         g.Order("action stations");
         g.Order($"fire all {e.Tag}");
         var fired = new HashSet<string>();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 160; i++)
         {
-            Hold(g, e, 2);
+            Hold(g, e, 0.25);
             foreach (var shot in g.Shots.Where(x => x.Ours)) fired.Add(shot.Salvo.Gun);
         }
         Assert.Equal(["aft", "fore", "upper aft", "upper fore"], fired.Order());

@@ -10,6 +10,9 @@ public sealed class Crew
         "Storm", "Ager", "Birk",
     ];
 
+    /// <summary>Seconds for one fresh loader to load a gun. This sets the pace of our fire.</summary>
+    private const double RamTime = 9;
+
     private readonly Ship _ship;
     private readonly Random _rng;
     public List<Sailor> Hands { get; } = [];
@@ -135,7 +138,7 @@ public sealed class Crew
             if (g.ShellsUp == 0 || g.PowderUp == 0) return;
             g.ShellsUp--;
             g.PowderUp--;
-            g.Ramming = 2.5;
+            g.Ramming = RamTime;
         }
         g.Ramming -= dt * h.Vigour;
         if (g.Ramming <= 0) { g.Ramming = 0; g.Loaded = true; }
